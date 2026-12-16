@@ -32,6 +32,8 @@ docker compose up --build -d
 
 Buka `https://<DOMAIN>` sesuai nilai `.env`. Nginx proxy mendeteksi container web lewat `VIRTUAL_HOST`; companion menggunakan `LETSENCRYPT_HOST` dan `LETSENCRYPT_EMAIL` untuk meminta/memperbarui sertifikat. Container web dan proxy harus berada pada network Docker yang sama.
 
+Sebagai akses HTTP sementara, Compose juga memetakan port host `${WEB_PORT:-9000}` ke port 80 container. Misalnya dengan `WEB_PORT=9000`, aplikasi bisa dicoba di `http://<IP-PUBLIK>:9000` tanpa menunggu sertifikat. Pastikan port host tersebut bebas dan firewall mengizinkannya; bila sudah dipakai, ubah `WEB_PORT` ke port lain di `.env`. Akses IP langsung ini tidak menggunakan HTTPS dan tidak menggantikan pemeriksaan routing domain/proxy.
+
 Database MySQL Compose tidak mempublikasikan port 3306 ke host; hanya container aplikasi yang mengaksesnya melalui jaringan privat Compose (`DB_HOST=db`). Karena itu tidak bentrok dengan MariaDB host di port 3306.
 
 ## Alternatif: Traefik
