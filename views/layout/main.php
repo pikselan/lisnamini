@@ -71,13 +71,13 @@ $nav = Navigation::menu();
                 <?php if (!Auth::can($item['perm'])) continue; ?>
                 <?php if (!$item['ready']): ?>
                     <span class="nav-link nav-soon" title="Modul disiapkan pada batch berikutnya">
-                        <span class="nav-icon"><?= $item['icon'] ?></span>
+                        <span class="nav-icon"><?= Navigation::icon((string) $item['icon']) ?></span>
                         <span><?= e($item['label']) ?></span>
                         <em class="soon-tag">soon</em>
                     </span>
                 <?php else: ?>
                     <a href="<?= e(url($item['r'])) ?>" class="nav-link <?= $currentRoute === $item['r'] ? 'active' : '' ?>">
-                        <span class="nav-icon"><?= $item['icon'] ?></span>
+                        <span class="nav-icon"><?= Navigation::icon((string) $item['icon']) ?></span>
                         <span><?= e($item['label']) ?></span>
                     </a>
                 <?php endif; ?>

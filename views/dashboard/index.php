@@ -4,7 +4,19 @@
 /** @var ?array $activeInstansi */
 /** @var array $stats */
 /** @var bool $hasData */
+/** @var array $monthOptions */
+/** @var string $selectedMonth */
+/** @var string $selectedMonthLabel */
+/** @var string $todayLabel */
 $isSuper = ($user['role'] ?? '') === 'superadmin';
+$monthOptions = $monthOptions ?? [];
+$selectedMonth = $selectedMonth ?? date('Y-m');
+$selectedMonthLabel = $selectedMonthLabel ?? $selectedMonth;
+$todayLabel = $todayLabel ?? date('d/m/Y');
+$monthlyStaff = $stats['per_petugas_bulan'] ?? [];
+$dailyStaff = $stats['per_petugas_hari'] ?? [];
+$monthlyMax = max(1, (int) (max($monthlyStaff ?: [0])));
+$dailyMax = max(1, (int) (max($dailyStaff ?: [0])));
 ?>
 <div class="page-head">
     <div>
@@ -46,6 +58,66 @@ $isSuper = ($user['role'] ?? '') === 'superadmin';
         <div class="stat-value"><?= number_format((int) $stats['kegiatan_hari_ini'], 0, ',', '.') ?></div>
     </div>
 </section>
+
+<div class="activity-chart-grid">
+    <section class="card activity-chart-card">
+        <div class="chart-card-head">
+            <div>
+                <h2>Kegiatan per Petugas</h2>
+                <p class="muted small">Jumlah data yang diinput selama <?= e($selectedMonthLabel) ?></p>
+            </div>
+            <form method="get" action="index.php" class="chart-month-filter">
+                <input type="hidden" name="r" value="dashboard">
+                <?php if ($isSuper && $scope === 'all'): ?>
+                    <input type="hidden" name="scope" value="all">
+                <?php endif; ?>
+                <label class="visually-hidden" for="dashboard-month">Pilih bulan dan tahun</label>
+                <select id="dashboard-month" name="bulan" onchange="this.form.submit()" aria-label="Pilih bulan dan tahun">
+                    <?php foreach ($monthOptions as $monthKey => $monthLabel): ?>
+                        <option value="<?= e($monthKey) ?>" <?= $selectedMonth === $monthKey ? 'selected' : '' ?>><?= e($monthLabel) ?></option>
+                    <?php endforeach; ?>
+                </select>
+            </form>
+        </div>
+        <?php if (!$monthlyStaff): ?>
+            <p class="chart-empty muted">Belum ada kegiatan pada bulan <?= e($selectedMonthLabel) ?>.</p>
+        <?php else: ?>
+            <div class="activity-bar-list" role="list" aria-label="Kegiatan per petugas pada <?= e($selectedMonthLabel) ?>">
+                <?php foreach ($monthlyStaff as $staffName => $total): ?>
+                    <?php $barWidth = (int) round(((int) $total / $monthlyMax) * 100); ?>
+                    <div class="activity-bar-row" role="listitem">
+                        <span class="activity-bar-label" title="<?= e($staffName) ?>"><?= e($staffName) ?></span>
+                        <span class="activity-bar-track"><span class="activity-bar-fill" style="width:<?= $barWidth ?>%"></span></span>
+                        <strong class="activity-bar-value"><?= number_format((int) $total, 0, ',', '.') ?> <small>data</small></strong>
+                    </div>
+                <?php endforeach; ?>
+            </div>
+        <?php endif; ?>
+    </section>
+
+    <section class="card activity-chart-card">
+        <div class="chart-card-head">
+            <div>
+                <h2>Kegiatan Hari Ini</h2>
+                <p class="muted small">Jumlah data harian per petugas · <?= e($todayLabel) ?></p>
+            </div>
+        </div>
+        <?php if (!$dailyStaff): ?>
+            <p class="chart-empty muted">Belum ada kegiatan hari ini.</p>
+        <?php else: ?>
+            <div class="activity-bar-list" role="list" aria-label="Kegiatan harian per petugas">
+                <?php foreach ($dailyStaff as $staffName => $total): ?>
+                    <?php $barWidth = (int) round(((int) $total / $dailyMax) * 100); ?>
+                    <div class="activity-bar-row" role="listitem">
+                        <span class="activity-bar-label" title="<?= e($staffName) ?>"><?= e($staffName) ?></span>
+                        <span class="activity-bar-track"><span class="activity-bar-fill" style="width:<?= $barWidth ?>%"></span></span>
+                        <strong class="activity-bar-value"><?= number_format((int) $total, 0, ',', '.') ?> <small>data</small></strong>
+                    </div>
+                <?php endforeach; ?>
+            </div>
+        <?php endif; ?>
+    </section>
+</div>
 
 <?php if (count($stats['per_instansi']) > 1): ?>
 <section class="card">
