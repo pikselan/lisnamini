@@ -68,6 +68,12 @@ require_once dirname(__DIR__) . '/app/bootstrap.php';
 
 date_default_timezone_set('Asia/Jakarta');
 
+// Dump besar (mis. lisnatel_laporan) butuh memori & waktu yang cukup.
+// Baris data diproses streaming per blok INSERT sehingga pemakaian memori
+// tetap kecil; batas ini hanya pengaman.
+@ini_set('memory_limit', '2G');
+@set_time_limit(0);
+
 /* ------------------------------------------------------------------------- */
 /* Argumen & helper                                                          */
 /* ------------------------------------------------------------------------- */
@@ -288,11 +294,13 @@ try {
     }
     out('');
 
-    /* ----- Parse dump ----- */
+    /* ----- Pindai dump (skema + metadata blok, tanpa memuat nilai baris) ----- */
     $t0 = microtime(true);
-    $dump = LegacyDump::parse($file);
-    out(sprintf('Dump terbaca dalam %.2f dtk: %d tabel, %d blok INSERT.', microtime(true) - $t0, count($dump['tables']), count($dump['inserts'])));
-    if (!$dump['inserts']) {
+    $scan = LegacyDump::scan($file);
+    $tables = $scan['tables'];
+    $blockMetas = $scan['blocks'];
+    out(sprintf('Dump terpindai dalam %.2f dtk: %d tabel, %d blok INSERT. Baris data dibaca streaming per blok.', microtime(true) - $t0, count($tables), count($blockMetas)));
+    if (!$blockMetas) {
         fail('Tidak ada data INSERT yang bisa dibaca dari dump.');
     }
 
@@ -303,14 +311,14 @@ try {
         // abaikan
     }
 
-    // Indeks blok INSERT: $blocks[db][table][] = blok
-    $blocks = [];
-    foreach ($dump['inserts'] as $ins) {
-        $blocks[(string) $ins['db']][$ins['table']][] = $ins;
+    // Indeks metadata blok INSERT: $hasBlock[db][table] = true (tanpa nilai baris)
+    $hasBlock = [];
+    foreach ($blockMetas as $meta) {
+        $hasBlock[(string) $meta['db']][$meta['table']] = true;
     }
 
     $retainedTables = [];
-    foreach ($blocks['mysql'] ?? [] as $tb => $list) {
+    foreach (array_keys($hasBlock['mysql'] ?? []) as $tb) {
         if (in_array($tb, $allowedTables, true)) {
             $retainedTables[] = $tb;
         }
@@ -320,7 +328,7 @@ try {
 
     // Nama DB di dump yang relevan (bukan mysql, bukan backup_*)
     $appDbNames = [];
-    foreach (array_keys($blocks) as $dbName) {
+    foreach (array_keys($hasBlock) as $dbName) {
         $dbName = (string) $dbName;
         if ($dbName === '' || $dbName === 'mysql' || strpos($dbName, 'backup_') === 0) {
             continue;
@@ -331,7 +339,7 @@ try {
     $hasDbRows = false;
     foreach ($appDbNames as $dbName) {
         foreach (['pelanggans', 'data_kegiatans', 'kegiatans', 'users'] as $tb) {
-            if (!empty($blocks[$dbName][$tb])) {
+            if (!empty($hasBlock[$dbName][$tb])) {
                 $hasDbRows = true;
             }
         }
@@ -365,7 +373,7 @@ try {
      * Petakan instansi → nama database lama di dump.
      * @return string[] nama DB di dump yang cocok (urut prioritas)
      */
-    $legacyDbFor = static function (array $ins) use ($appDbNames, $dump, $dariDb): array {
+    $legacyDbFor = static function (array $ins) use ($appDbNames, $tables, $dariDb): array {
         if ($dariDb !== '') {
             return [$dariDb];
         }
@@ -395,7 +403,7 @@ try {
                 }
             }
             // pastikan DB benar-benar punya struktur tabel aplikasi
-            if ($score > 0 && !isset($dump['tables'][$dbName])) {
+            if ($score > 0 && !isset($tables[$dbName])) {
                 $score = 0;
             }
             if ($score > 0) {
@@ -422,22 +430,22 @@ try {
      *
      * @return array{label:string, iter:Generator, count:int|null}
      */
-    $sourceFor = static function (array $ins, string $table) use ($blocks, $dump, $readMode, $hasRetained, $hasDbRows, $legacyDbFor, $limit, $retainedApplied): array {
-        $useRetained = $retainedApplied && $hasRetained && isset($blocks['mysql'][$table])
+    $sourceFor = static function (array $ins, string $table) use ($file, $tables, $hasBlock, $readMode, $hasRetained, $hasDbRows, $legacyDbFor, $limit, $retainedApplied): array {
+        $useRetained = $retainedApplied && $hasRetained && !empty($hasBlock['mysql'][$table])
             && in_array($readMode, ['auto', 'retained', 'semua'], true);
         $useDb = in_array($readMode, ['auto', 'db', 'semua'], true) && ($readMode !== 'auto' || $hasDbRows);
 
         $dbNames = $useDb ? $legacyDbFor($ins) : [];
         $dbHasRows = false;
         foreach ($dbNames as $dbName) {
-            if (!empty($blocks[$dbName][$table])) {
+            if (!empty($hasBlock[$dbName][$table])) {
                 $dbHasRows = true;
             }
         }
-        if ($readMode === 'auto' && $hasRetained && isset($blocks['mysql'][$table]) && !$dbHasRows) {
+        if ($readMode === 'auto' && $hasRetained && !empty($hasBlock['mysql'][$table]) && !$dbHasRows) {
             $useRetained = true;
         } elseif ($readMode === 'auto') {
-            $useRetained = $useRetained && $hasRetained && isset($blocks['mysql'][$table]);
+            $useRetained = $useRetained && $hasRetained && !empty($hasBlock['mysql'][$table]);
         }
         if ($readMode === 'db') {
             $useRetained = false;
@@ -451,54 +459,41 @@ try {
             $labelParts[] = 'retained(mysql)';
         }
 
-        $iter = (static function () use ($blocks, $dump, $table, $useRetained, $useDb, $dbHasRows, $dbNames, $ins, $limit): Generator {
+        // Baris dibaca streaming dari file (satu blok INSERT dalam memori pada
+        // satu waktu) agar dump besar tidak menghabiskan memori. Urutan tetap:
+        // baris per-DB dulu, lalu bagian "data dipertahankan" (kecil, ditampung).
+        $iter = (static function () use ($file, $tables, $table, $useRetained, $useDb, $dbHasRows, $dbNames, $limit): Generator {
             $yielded = 0;
+            $retainedRows = []; // baris retained (sedikit) — dikirim setelah baris per-DB
 
-            // 1. Baris standar dari DB aplikasi
-            if ($useDb && $dbHasRows) {
-                foreach ($dbNames as $dbName) {
-                    foreach ($blocks[$dbName][$table] ?? [] as $b) {
-                        $cols = $b['columns'] ?? ($dump['tables'][$dbName][$table] ?? []);
-                        foreach ($b['rows'] as $rawRow) {
-                            if ($limit > 0 && $yielded >= $limit) {
-                                return;
+            foreach (LegacyDump::streamInserts($file, [$table]) as $b) {
+                $isRetained = ((string) $b['db'] === 'mysql');
+                if ($isRetained && !$useRetained) {
+                    continue;
+                }
+                if (!$isRetained && !($useDb && $dbHasRows && in_array((string) $b['db'], $dbNames, true))) {
+                    continue;
+                }
+                $cols = $b['columns'] ?? ($tables[(string) $b['db']][$table] ?? []);
+                if ($isRetained) {
+                    // Skema acuan: dari DB utama instansi bila ada, jika tidak skema terlengkap
+                    $schema = $cols;
+                    if (!$schema) {
+                        foreach ($dbNames as $dbName) {
+                            if (isset($tables[$dbName][$table])) {
+                                $schema = $tables[$dbName][$table];
+                                break;
                             }
-                            if (count($cols) > 0 && count($rawRow) === count($cols)) {
-                                $assoc = array_combine($cols, $rawRow) ?: [];
-                            } elseif (count($cols) > 0) {
-                                $assoc = LegacyDump::align($cols, $rawRow);
-                            } else {
-                                continue;
-                            }
-                            $yielded++;
-                            yield $assoc;
                         }
                     }
-                }
-            }
-
-            // 2. Retained block (baris "data dipertahankan", hanya kolom berisi nilai)
-            if ($useRetained && isset($blocks['mysql'][$table])) {
-                // Skema acuan: dari DB utama instansi bila ada, jika tidak skema terlengkap
-                $schema = [];
-                foreach ($dbNames as $dbName) {
-                    if (isset($dump['tables'][$dbName][$table])) {
-                        $schema = $dump['tables'][$dbName][$table];
-                        break;
-                    }
-                }
-                if (!$schema) {
-                    foreach ($dump['tables'] as $dbName => $tables) {
-                        if (isset($tables[$table]) && count($tables[$table]) > count($schema)) {
-                            $schema = $tables[$table];
+                    if (!$schema) {
+                        foreach ($tables as $dbName => $tbls) {
+                            if (isset($tbls[$table]) && count($tbls[$table]) > count($schema)) {
+                                $schema = $tbls[$table];
+                            }
                         }
                     }
-                }
-                foreach ($blocks['mysql'][$table] as $b) {
                     foreach ($b['rows'] as $rawRow) {
-                        if ($limit > 0 && $yielded >= $limit) {
-                            return;
-                        }
                         $cleaned = array_map(static fn($v) => $v === null ? null : trim((string) $v), $rawRow);
                         if (count($schema) > 0 && count($cleaned) === count($schema)) {
                             $assoc = array_combine($schema, $cleaned) ?: [];
@@ -507,10 +502,32 @@ try {
                         } else {
                             continue;
                         }
-                        $yielded++;
-                        yield $assoc;
+                        $retainedRows[] = $assoc;
                     }
+                    continue;
                 }
+                foreach ($b['rows'] as $rawRow) {
+                    if ($limit > 0 && $yielded >= $limit) {
+                        return;
+                    }
+                    if (count($cols) > 0 && count($rawRow) === count($cols)) {
+                        $assoc = array_combine($cols, $rawRow) ?: [];
+                    } elseif (count($cols) > 0) {
+                        $assoc = LegacyDump::align($cols, $rawRow);
+                    } else {
+                        continue;
+                    }
+                    $yielded++;
+                    yield $assoc;
+                }
+            }
+
+            foreach ($retainedRows as $assoc) {
+                if ($limit > 0 && $yielded >= $limit) {
+                    return;
+                }
+                $yielded++;
+                yield $assoc;
             }
         })();
 
