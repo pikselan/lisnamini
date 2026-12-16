@@ -128,6 +128,7 @@ $isSuper = ($user['role'] ?? '') === 'superadmin';
 </section>
 <?php endif; ?>
 
+<?php if ($isSuper): ?>
 <section class="card">
     <h2>Status Modul</h2>
     <div class="table-wrap">
@@ -172,3 +173,4 @@ $isSuper = ($user['role'] ?? '') === 'superadmin';
         serta <strong>API v1</strong> untuk aplikasi Android (<code>/api/v1/</code> — lihat <code>docs/API.md</code>).
     </p>
 </section>
+<?php endif; ?>
