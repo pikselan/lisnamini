@@ -43,11 +43,11 @@ services:
       - "80"
     labels:
       - "traefik.enable=true"
-      - "traefik.http.routers.lisna-http.rule=Host(`${DOMAIN:?Atur DOMAIN di .env}`)"
+      - "traefik.http.routers.lisna-http.rule=Host(`${DOMAIN:-lisna-missing.invalid}`)"
       - "traefik.http.routers.lisna-http.entrypoints=web"
       - "traefik.http.routers.lisna-http.middlewares=lisna-https-redirect"
       - "traefik.http.middlewares.lisna-https-redirect.redirectscheme.scheme=https"
-      - "traefik.http.routers.lisna-https.rule=Host(`${DOMAIN:?Atur DOMAIN di .env}`)"
+      - "traefik.http.routers.lisna-https.rule=Host(`${DOMAIN:-lisna-missing.invalid}`)"
       - "traefik.http.routers.lisna-https.entrypoints=websecure"
       - "traefik.http.routers.lisna-https.tls=true"
       - "traefik.http.routers.lisna-https.tls.certresolver=letsencrypt"
@@ -66,7 +66,7 @@ services:
       - --providers.docker.exposedbydefault=false
       - --entrypoints.web.address=:80
       - --entrypoints.websecure.address=:443
-      - --certificatesresolvers.letsencrypt.acme.email=${ACME_EMAIL:?Atur ACME_EMAIL di .env}
+      - --certificatesresolvers.letsencrypt.acme.email=${ACME_EMAIL:-admin@lisna-missing.invalid}
       - --certificatesresolvers.letsencrypt.acme.storage=/letsencrypt/acme.json
       - --certificatesresolvers.letsencrypt.acme.httpchallenge=true
       - --certificatesresolvers.letsencrypt.acme.httpchallenge.entrypoint=web

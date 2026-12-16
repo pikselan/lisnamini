@@ -39,10 +39,10 @@ services:
       PHP_POST_MAX_SIZE: 25M
       PHP_MAX_EXECUTION_TIME: 300
       TZ: Asia/Jakarta
-      VIRTUAL_HOST: ${DOMAIN:?Atur DOMAIN di .env}
+      VIRTUAL_HOST: ${DOMAIN:-lisna-missing.invalid}
       VIRTUAL_PORT: 80
-      LETSENCRYPT_HOST: ${DOMAIN:?Atur DOMAIN di .env}
-      LETSENCRYPT_EMAIL: ${ACME_EMAIL:?Atur ACME_EMAIL di .env}
+      LETSENCRYPT_HOST: ${DOMAIN:-lisna-missing.invalid}
+      LETSENCRYPT_EMAIL: ${ACME_EMAIL:-admin@lisna-missing.invalid}
     expose:
       - "80"
     volumes:

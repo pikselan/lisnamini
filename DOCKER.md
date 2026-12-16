@@ -24,6 +24,8 @@ Compose utama (`docker-compose.yml`) menggunakan proxy SSL eksternal `jwilder/ng
 
 ## Jalankan aplikasi
 
+Pastikan `DOMAIN` dan `ACME_EMAIL` di `.env` sudah diisi. Compose memakai nilai `.invalid` sebagai fallback agar perintah administrasi seperti `docker compose down -v` tetap bisa membaca konfigurasi walaupun `.env` tidak memiliki DOMAIN/ACME_EMAIL. Nilai fallback ini bukan domain produksi dan tidak akan menghasilkan sertifikat yang valid.
+
 ```sh
 docker compose up --build -d
 ```
