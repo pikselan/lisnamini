@@ -1,14 +1,14 @@
-# Jalankan pertama kali dengan: docker compose up --build -d
-# Aplikasi menunggu MySQL sehat, membuat schema + seed + tabel instansi otomatis.
+# Salin .env.example menjadi .env, atur domain/password, lalu:
+# docker compose up --build -d
 services:
   db:
     image: mysql:8.4
     restart: unless-stopped
     environment:
-      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-ganti-password-root-ini}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Atur MYSQL_ROOT_PASSWORD di .env}
       MYSQL_DATABASE: ${DB_NAME:-lisnatel_single}
       MYSQL_USER: ${DB_USER:-lisna}
-      MYSQL_PASSWORD: ${DB_PASS:-ganti-password-aplikasi-ini}
+      MYSQL_PASSWORD: ${DB_PASS:?Atur DB_PASS di .env}
       TZ: Asia/Jakarta
     volumes:
       - lisna_db:/var/lib/mysql
@@ -32,20 +32,55 @@ services:
       DB_PORT: 3306
       DB_NAME: ${DB_NAME:-lisnatel_single}
       DB_USER: ${DB_USER:-lisna}
-      DB_PASS: ${DB_PASS:-ganti-password-aplikasi-ini}
-      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-ganti-password-root-ini}
+      DB_PASS: ${DB_PASS:?Atur DB_PASS di .env}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Atur MYSQL_ROOT_PASSWORD di .env}
       APP_DEBUG: ${APP_DEBUG:-0}
       PHP_UPLOAD_MAX_FILESIZE: 20M
       PHP_POST_MAX_SIZE: 25M
       PHP_MAX_EXECUTION_TIME: 300
       TZ: Asia/Jakarta
-    ports:
-      - "${WEB_PORT:-8080}:80"
+    expose:
+      - "80"
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.lisna-http.rule=Host(`${DOMAIN:?Atur DOMAIN di .env}`)"
+      - "traefik.http.routers.lisna-http.entrypoints=web"
+      - "traefik.http.routers.lisna-http.middlewares=lisna-https-redirect"
+      - "traefik.http.middlewares.lisna-https-redirect.redirectscheme.scheme=https"
+      - "traefik.http.routers.lisna-https.rule=Host(`${DOMAIN:?Atur DOMAIN di .env}`)"
+      - "traefik.http.routers.lisna-https.entrypoints=websecure"
+      - "traefik.http.routers.lisna-https.tls=true"
+      - "traefik.http.routers.lisna-https.tls.certresolver=letsencrypt"
+      - "traefik.http.services.lisna.loadbalancer.server.port=80"
     volumes:
       - lisna_uploads:/app/uploads
       - lisna_state:/var/lib/lisna
+
+  proxy:
+    image: traefik:v3
+    restart: unless-stopped
+    depends_on:
+      - web
+    command:
+      - --providers.docker=true
+      - --providers.docker.exposedbydefault=false
+      - --entrypoints.web.address=:80
+      - --entrypoints.websecure.address=:443
+      - --certificatesresolvers.letsencrypt.acme.email=${ACME_EMAIL:?Atur ACME_EMAIL di .env}
+      - --certificatesresolvers.letsencrypt.acme.storage=/letsencrypt/acme.json
+      - --certificatesresolvers.letsencrypt.acme.httpchallenge=true
+      - --certificatesresolvers.letsencrypt.acme.httpchallenge.entrypoint=web
+    ports:
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - lisna_certs:/letsencrypt
+    environment:
+      TZ: Asia/Jakarta
 
 volumes:
   lisna_db:
   lisna_uploads:
   lisna_state:
+  lisna_certs:
