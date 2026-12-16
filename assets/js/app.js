@@ -2,6 +2,37 @@
 (function () {
     'use strict';
 
+    /* ------------------------------------------------------------------
+     * Toggle tema gelap/terang.
+     * Tema aktif: atribut data-theme pada <html> (di-set inline di <head>
+     * sebelum CSS dimuat). Pilihan disimpan di localStorage 'lisna-theme'.
+     * ------------------------------------------------------------------ */
+    function currentTheme() {
+        return document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
+    }
+    function paintThemeToggle() {
+        var btn = document.getElementById('theme-toggle');
+        if (!btn) return;
+        var isLight = currentTheme() === 'light';
+        var icon = btn.querySelector('.theme-icon');
+        var label = btn.querySelector('.theme-label');
+        // Tombol menampilkan aksi: saat gelap → tawarkan "Terang", sebaliknya.
+        if (icon) icon.textContent = isLight ? '🌙' : '☀️';
+        if (label) label.textContent = isLight ? 'Gelap' : 'Terang';
+        btn.setAttribute('aria-pressed', isLight ? 'true' : 'false');
+    }
+    function setTheme(theme) {
+        document.documentElement.setAttribute('data-theme', theme);
+        try { localStorage.setItem('lisna-theme', theme); } catch (e) {}
+        paintThemeToggle();
+    }
+    paintThemeToggle();
+    document.addEventListener('click', function (ev) {
+        var btn = ev.target && ev.target.closest ? ev.target.closest('#theme-toggle') : null;
+        if (!btn) return;
+        setTheme(currentTheme() === 'light' ? 'dark' : 'light');
+    });
+
     // Konfirmasi aksi hapus
     document.addEventListener('submit', function (ev) {
         var form = ev.target;
@@ -85,7 +116,18 @@
             .then(function (r) {
                 if (r.ok && r.body && r.body.success) {
                     fillPelanggan(r.body.data);
-                    setStatus('Pelanggan ditemukan: ' + (r.body.data.nama || id), 'success-text');
+                    // Server selalu mengembalikan data TERBARU untuk id_pelanggan
+                    // tsb (created_at terbaru); tampilkan tanggalnya agar jelas.
+                    var msg = 'Pelanggan ditemukan: ' + (r.body.data.nama || id);
+                    if (r.body.data.created_at) {
+                        var d = new Date(String(r.body.data.created_at).replace(' ', 'T'));
+                        if (!isNaN(d.getTime())) {
+                            var pad = function (n) { return (n < 10 ? '0' : '') + n; };
+                            msg += ' (data terbaru: ' + pad(d.getDate()) + '/' + pad(d.getMonth() + 1) + '/' + d.getFullYear()
+                                + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()) + ')';
+                        }
+                    }
+                    setStatus(msg, 'success-text');
                     // singkirkan pesan error pada field ID pelanggan
                     if (inpIdPel.closest('.field')) {
                         inpIdPel.closest('.field').classList.remove('has-error');

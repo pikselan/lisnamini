@@ -426,7 +426,7 @@ $snapshot = static function (string $k) use ($old, $kegiatan): string {
     <!-- ======================= UPLOAD FOTO ======================= -->
     <fieldset>
         <legend>Upload Data Foto</legend>
-        <p class="muted small">Format JPEG/PNG, maks 5 MB per foto. Foto tersimpan dengan format direktori lama <code>data_kegiatans/{tahun} {bulan}/{id_pelanggan}/{waktu}/{acak}.jpeg</code>.</p>
+        <p class="muted small">Format JPEG/PNG, maks 5 MB per foto. Foto otomatis dikompresi saat disimpan: sisi terpanjang maks 1024px, JPEG quality 30%, metadata (EXIF/GPS) dihapus. Foto tersimpan dengan format direktori lama <code>data_kegiatans/{tahun} {bulan}/{id_pelanggan}/{waktu}/{acak}.jpeg</code>.</p>
         <div class="foto-grid">
             <?php foreach ($fotoFields as $col => $label): ?>
                 <?php $lama = $fotoLama[$col] ?? ''; ?>

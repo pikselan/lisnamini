@@ -66,7 +66,7 @@ class DashboardController
                         "SELECT k.id, k.id_pelanggan, k.nama, k.kegiatan_jenis, k.petugas, k.created_at
                          FROM `$tKeg` k
                          WHERE k.deleted_at IS NULL
-                         ORDER BY k.id DESC LIMIT 8"
+                         ORDER BY k.created_at DESC, k.id DESC LIMIT 8"
                     );
                     $stats['per_jenis'] = $db->query(
                         "SELECT COALESCE(NULLIF(kegiatan_jenis, ''), '(tanpa jenis)') AS jenis, COUNT(*) AS total

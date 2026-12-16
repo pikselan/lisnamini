@@ -49,8 +49,9 @@ class Pelanggan
         $page = min(max(1, $page), $pages);
         $offset = ($page - 1) * $perPage;
 
+        // Urutan default: terbaru dulu (created_at DESC), id DESC sebagai tie-breaker.
         $rows = $db->query(
-            "SELECT * FROM `$t` WHERE $whereSql ORDER BY nama ASC, id ASC LIMIT " . (int) $perPage . ' OFFSET ' . (int) $offset,
+            "SELECT * FROM `$t` WHERE $whereSql ORDER BY created_at DESC, id DESC LIMIT " . (int) $perPage . ' OFFSET ' . (int) $offset,
             $params
         );
 
@@ -65,6 +66,10 @@ class Pelanggan
 
     /**
      * Cari pelanggan berdasarkan ID Pelanggan (tombol "Cek" di form kegiatan).
+     *
+     * Bila ada beberapa baris dengan id_pelanggan yang sama (mis. hasil import CSV /
+     * migrasi dump lama), yang dikembalikan adalah data TERBARU: created_at paling
+     * baru, lalu id terbesar sebagai tie-breaker. Baris soft-deleted tidak ikut.
      */
     public static function findByPelangganId(array $instansi, string $idPelanggan): ?array
     {
@@ -74,7 +79,7 @@ class Pelanggan
             return null;
         }
         return Database::instance()->first(
-            "SELECT * FROM `$t` WHERE id_pelanggan = ? AND deleted_at IS NULL ORDER BY id DESC LIMIT 1",
+            "SELECT * FROM `$t` WHERE id_pelanggan = ? AND deleted_at IS NULL ORDER BY created_at DESC, id DESC LIMIT 1",
             [$idPelanggan]
         );
     }

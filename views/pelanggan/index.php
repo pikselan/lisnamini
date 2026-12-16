@@ -48,6 +48,7 @@ $backUrl = url('pelanggan', array_filter(['q' => $q, 'page' => $result['page'] >
                     <th>No Modem</th>
                     <th>GSM / Provider</th>
                     <th>Box / Map</th>
+                    <th>Tanggal</th>
                     <th class="actions-col">Aksi</th>
                 </tr>
                 </thead>
@@ -65,6 +66,7 @@ $backUrl = url('pelanggan', array_filter(['q' => $q, 'page' => $result['page'] >
                             <?= e($p['kode_box'] ?? '-') ?>
                             <small class="muted"><?= e($p['nomor_map'] ?? '') ?></small>
                         </td>
+                        <td><?= e(format_tanggal($p['created_at'] ?? null, 'd/m/Y H:i')) ?></td>
                         <td class="actions-col">
                             <?php if ($canEdit): ?>
                                 <a class="btn btn-sm btn-secondary" href="<?= e(url('pelanggan', ['aksi' => 'edit', 'id' => $p['id']])) ?>">Ubah</a>

@@ -1,5 +1,9 @@
 /* ==========================================================================
-   AMR dan Assessment Lisna — gaya aplikasi (tema gelap, mengikuti UI Android)
+   AMR dan Assessment Lisna — gaya aplikasi (tema gelap & terang)
+   Tema aktif diatur lewat atribut data-theme pada <html>:
+     data-theme="dark"  (default) | data-theme="light"
+   Pilihan disimpan di localStorage (lisna-theme) dan dapat diganti lewat
+   tombol toggle di topbar. Lihat assets/js/app.js.
    ========================================================================== */
 :root {
     --bg: #0f1419;
@@ -15,6 +19,37 @@
     --warning: #f1c40f;
     --danger: #e74c3c;
     --radius: 10px;
+    --row-alt: rgba(255, 255, 255, .02);
+    --success-text: #bff5d3;
+    --danger-text: #ffc9c4;
+    --warning-text: #fff1b8;
+    --info-text: #c7f0fb;
+    --field-error-text: #ffb4ac;
+    --auth-glow: #143243;
+    color-scheme: dark;
+}
+
+:root[data-theme="light"] {
+    --bg: #f2f5f8;
+    --bg-2: #ffffff;
+    --card: #ffffff;
+    --card-2: #eef2f6;
+    --border: #d3dde5;
+    --text: #17242f;
+    --muted: #5d6f7d;
+    --primary: #0b8fb3;
+    --primary-2: #0a7d9e;
+    --success: #1e9e5a;
+    --warning: #c99700;
+    --danger: #d64541;
+    --row-alt: rgba(15, 40, 60, .04);
+    --success-text: #146c43;
+    --danger-text: #b02a20;
+    --warning-text: #7a5c00;
+    --info-text: #0b6e8a;
+    --field-error-text: #b02a20;
+    --auth-glow: #cfe8f4;
+    color-scheme: light;
 }
 
 * { box-sizing: border-box; }
@@ -57,17 +92,18 @@ code { background: var(--card-2); padding: 1px 6px; border-radius: 4px; }
     padding: 10px 14px; border-radius: var(--radius); margin-bottom: 12px;
     border: 1px solid var(--border); background: var(--card-2);
 }
-.alert-success { border-color: var(--success); color: #bff5d3; }
-.alert-danger  { border-color: var(--danger); color: #ffc9c4; }
-.alert-warning { border-color: var(--warning); color: #fff1b8; }
-.alert-info    { border-color: var(--primary); color: #c7f0fb; }
+.alert-success { border-color: var(--success); color: var(--success-text); }
+.alert-danger  { border-color: var(--danger); color: var(--danger-text); }
+.alert-warning { border-color: var(--warning); color: var(--warning-text); }
+.alert-info    { border-color: var(--primary); color: var(--info-text); }
 
 /* ---------- Auth (login) ---------- */
 .auth-body {
     min-height: 100vh; display: flex; align-items: center; justify-content: center;
     padding: 24px;
-    background: radial-gradient(1200px 600px at 20% -10%, #143243 0%, var(--bg) 60%);
+    background: radial-gradient(1200px 600px at 20% -10%, var(--auth-glow) 0%, var(--bg) 60%);
 }
+.auth-theme-row { display: flex; justify-content: flex-end; margin-bottom: 12px; }
 .auth-wrap { width: 100%; max-width: 440px; }
 .auth-card {
     background: var(--card); border: 1px solid var(--border);
@@ -97,7 +133,7 @@ input[type=number], input[type=date], select, textarea {
 }
 .field textarea { min-height: 70px; resize: vertical; }
 .field-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
-.field-error { color: #ffc9c4; font-size: 12px; }
+.field-error { color: var(--field-error-text); font-size: 12px; }
 .required::after { content: " *"; color: var(--danger); }
 legend { font-weight: 700; font-size: 13px; color: var(--primary); margin-bottom: 8px; padding: 0 4px; }
 fieldset {
@@ -144,7 +180,7 @@ fieldset {
     border: 1px solid var(--border); border-radius: 999px; padding: 1px 6px; letter-spacing: .04em;
 }
 .sidebar-foot { padding: 10px 12px; }
-.badge-success { border-color: var(--success); color: #bff5d3; }
+.badge-success { border-color: var(--success); color: var(--success-text); }
 
 .content { flex: 1; padding: 20px 22px; min-width: 0; }
 .page-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 18px; flex-wrap: wrap; }
@@ -206,7 +242,7 @@ fieldset {
 .empty-state { padding: 22px 6px; text-align: center; }
 .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; }
 .wrap-cell { max-width: 240px; word-break: break-word; }
-.table-striped tbody tr:nth-child(even) { background: rgba(255,255,255,.02); }
+.table-striped tbody tr:nth-child(even) { background: var(--row-alt); }
 .actions-col { white-space: nowrap; text-align: right; }
 .actions-col .btn { margin-left: 4px; }
 .inline-form { display: inline; }
@@ -217,7 +253,7 @@ fieldset {
 .btn-lg { padding: 12px 28px; font-size: 14px; }
 .req-star { color: var(--danger); }
 .has-error input, .has-error select, .has-error textarea, .has-error .foto-box { border-color: var(--danger) !important; }
-.field-error { color: #ffb4ac; font-size: 12px; }
+.field-error { color: var(--field-error-text); font-size: 12px; }
 
 /* Data pelanggan otomatis di form kegiatan */
 .cek-row { display: flex; gap: 10px; align-items: flex-end; }
@@ -278,3 +314,13 @@ fieldset {
 .inline-edit { display: flex; gap: 6px; align-items: center; }
 .inline-input { padding: 7px 9px; border-radius: 8px; background: var(--bg-2); border: 1px solid var(--border); color: var(--text); }
 .inline-input.grow { flex: 1; min-width: 140px; }
+
+/* ---------- Toggle tema gelap/terang ---------- */
+.theme-toggle {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 5px 12px; border-radius: 999px; border: 1px solid var(--border);
+    background: var(--card-2); color: var(--text); cursor: pointer;
+    font-size: 12px; font-weight: 600; font-family: inherit;
+}
+.theme-toggle:hover { border-color: var(--primary); }
+.theme-toggle .theme-icon { font-size: 13px; line-height: 1; }

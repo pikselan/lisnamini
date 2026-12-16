@@ -25,6 +25,19 @@
  *   php tools/migrate_legacy.php --file=... --semua --baca=db --dry-run
  *   php tools/migrate_legacy.php --file=... --instansi=cikupa_amr --only=pelanggans,kegiatans
  *
+ * Keamanan migrasi ulang (idempoten — tidak redundan):
+ *  - pelanggans   : duplikat per id_pelanggan → diperbarui (bukan insert baru).
+ *                   Data lama yang updated_at-nya lebih lama dari data saat ini
+ *                   (mis. hasil edit via UI setelah migrasi pertama) dilewati.
+ *  - data_kegiatans: duplikat per kunci id_pelanggan|created_at|no_ba|kegiatan_jenis
+ *                   → dilewati. Kegiatan yang diinput via UI sesudah migrasi pertama
+ *                   ikut dimuat sebagai kunci, jadi dump lanjutan tidak menggandakan
+ *                   kegiatan yang sudah ada; baris lama yang benar-benar belum
+ *                   termigrasi tetap masuk sebagai data baru.
+ *  - kegiatans/users: duplikat per nama/email → diperbarui/dilewati.
+ *  - created_at kosong memakai fallback deterministik (bukan waktu migrasi)
+ *    sehingga migrasi ulang pada dump yang sama tidak membuat baris baru.
+ *
  * Opsi:
  *   --file=PATH            file dump SQL (wajib)
  *   --instansi=KODE        kode instansi tujuan (lihat tabel instansi)
@@ -535,18 +548,32 @@ try {
             $s = ['total' => 0, 'inserted' => 0, 'updated' => 0, 'skipped' => 0, 'errors' => 0];
             $pelCols = array_flip(array_column($db->query("SHOW COLUMNS FROM `$tPel`"), 'Field'));
 
-            // peta yang sudah ada (id_pelanggan => [id, deleted_at])
+            // peta yang sudah ada (id_pelanggan => [id, deleted_at, created_at, updated_at]).
+            // Bila ada beberapa baris id_pelanggan sama, yang dipakai adalah baris
+            // TERBARU (created_at paling baru, lalu id terbesar) — konsisten dengan
+            // Pelanggan::findByPelangganId() pada tombol "Cek" form kegiatan.
             $existing = [];
             $lastId = 0;
             do {
                 $chunkRows = $db->query(
-                    "SELECT id, id_pelanggan, deleted_at FROM `$tPel` WHERE id > " . (int) $lastId . ' ORDER BY id ASC LIMIT 500'
+                    "SELECT id, id_pelanggan, deleted_at, created_at, updated_at FROM `$tPel` WHERE id > " . (int) $lastId . ' ORDER BY id ASC LIMIT 500'
                 );
                 foreach ($chunkRows as $r) {
                     $lastId = (int) $r['id'];
                     $k = (string) $r['id_pelanggan'];
-                    if ($k !== '') {
-                        $existing[$k] = ['id' => (int) $r['id'], 'deleted_at' => $r['deleted_at'] ?? null];
+                    if ($k === '') {
+                        continue;
+                    }
+                    $createdEx = (string) ($r['created_at'] ?? '');
+                    if (!isset($existing[$k])
+                        || $createdEx > (string) $existing[$k]['created_at']
+                        || ($createdEx === (string) $existing[$k]['created_at'] && (int) $r['id'] > (int) $existing[$k]['id'])) {
+                        $existing[$k] = [
+                            'id' => (int) $r['id'],
+                            'deleted_at' => $r['deleted_at'] ?? null,
+                            'created_at' => $createdEx,
+                            'updated_at' => (string) ($r['updated_at'] ?? ''),
+                        ];
                     }
                 }
             } while (count($chunkRows) === 500);
@@ -573,7 +600,9 @@ try {
                 $created = to_datetime(clean_val($data['created_at'] ?? null));
                 $updated = to_datetime(clean_val($data['updated_at'] ?? null));
                 $deleted = to_datetime(clean_val($data['deleted_at'] ?? null));
-                $row['created_at'] = $created ?? date('Y-m-d H:i:s');
+                // Fallback deterministik (bukan waktu migrasi) agar migrasi ulang
+                // pada dump yang sama menghasilkan kunci yang sama → tidak duplikat.
+                $row['created_at'] = $created ?? $updated ?? '1970-01-01 00:00:00';
                 $row['updated_at'] = $updated ?? $row['created_at'];
                 if ($deleted !== null) {
                     $row['deleted_at'] = $deleted;
@@ -587,7 +616,12 @@ try {
                             // insert langsung (bukan batch) agar bisa mengambil id untuk peta
                             $newId = $db->insert($tPel, $row);
                             $petaPelanggan[$idPel] = $newId;
-                            $existing[$idPel] = ['id' => $newId, 'deleted_at' => $row['deleted_at'] ?? null];
+                            $existing[$idPel] = [
+                                'id' => $newId,
+                                'deleted_at' => $row['deleted_at'] ?? null,
+                                'created_at' => (string) $row['created_at'],
+                                'updated_at' => (string) $row['updated_at'],
+                            ];
                         } else {
                             $petaPelanggan[$idPel] = 0;
                         }
@@ -605,8 +639,23 @@ try {
                         $s['skipped']++;
                         continue;
                     }
+                    // Jangan timpa data yang lebih baru (mis. hasil input/edit via UI
+                    // setelah migrasi pertama) dengan data lama dari dump lanjutan.
+                    $legacyUpdated = (string) ($updated ?? $created ?? '');
+                    if ($legacyUpdated !== '' && !empty($ex['updated_at']) && $legacyUpdated < (string) $ex['updated_at']) {
+                        $s['skipped']++;
+                        if ($verbose) {
+                            out('  = lewati (data lama lebih lama dari data saat ini): pelanggan ' . $idPel);
+                        }
+                        continue;
+                    }
                     $updateRow = $row;
                     unset($updateRow['instansi_id']);
+                    // Bila dump tidak membawa created_at, pertahankan created_at lama
+                    // (jangan timpa dengan fallback) agar urutan "terbaru" tidak berubah.
+                    if ($created === null) {
+                        unset($updateRow['created_at']);
+                    }
                     if (!empty($ex['deleted_at'])) {
                         $updateRow['deleted_at'] = ($restore || $deleted === null) ? $deleted : $ex['deleted_at'];
                     }
@@ -785,7 +834,12 @@ try {
                     }
                     continue;
                 }
-                $created = to_datetime(clean_val($data['created_at'] ?? null)) ?? date('Y-m-d H:i:s');
+                // Fallback deterministik (bukan waktu migrasi): kunci duplikat
+                // id_pelanggan|created_at|no_ba|kegiatan_jenis harus sama pada
+                // migrasi ulang agar baris yang sama terdeteksi "sudah ada".
+                $created = to_datetime(clean_val($data['created_at'] ?? null))
+                    ?? to_datetime(clean_val($data['updated_at'] ?? null))
+                    ?? '1970-01-01 00:00:00';
                 $updated = to_datetime(clean_val($data['updated_at'] ?? null)) ?? $created;
                 $deleted = to_datetime(clean_val($data['deleted_at'] ?? null));
 

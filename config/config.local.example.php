@@ -19,5 +19,8 @@ return [
     'upload' => [
         // Default: <root aplikasi>/uploads
         // 'dir' => '/home/username/public_html/lisna/uploads',
+        // Kompresi foto otomatis: sisi terpanjang (px) & JPEG quality (1-100).
+        // 'max_dimension' => 1024,
+        // 'quality' => 30,
     ],
 ];
