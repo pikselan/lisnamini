@@ -1,0 +1,236 @@
+/* AMR dan Assessment Lisna — JS aplikasi */
+(function () {
+    'use strict';
+
+    // Konfirmasi aksi hapus
+    document.addEventListener('submit', function (ev) {
+        var form = ev.target;
+        if (form && form.dataset && form.dataset.confirm) {
+            if (!window.confirm(form.dataset.confirm)) {
+                ev.preventDefault();
+            }
+        }
+    });
+
+    // Tutup menu mobile saat klik di luar sidebar
+    document.addEventListener('click', function (ev) {
+        if (!document.body.classList.contains('nav-open')) return;
+        var sidebar = document.querySelector('.sidebar');
+        var toggle = document.querySelector('.menu-toggle');
+        if (sidebar && !sidebar.contains(ev.target) && toggle && !toggle.contains(ev.target)) {
+            document.body.classList.remove('nav-open');
+        }
+    });
+
+    // Auto-hide alert setelah 6 detik
+    document.querySelectorAll('.alert').forEach(function (el) {
+        if (el.classList.contains('alert-danger')) return;
+        setTimeout(function () {
+            el.style.transition = 'opacity .5s ease';
+            el.style.opacity = '0';
+            setTimeout(function () { el.remove(); }, 600);
+        }, 6000);
+    });
+
+    /* ------------------------------------------------------------------
+     * Form Data Kegiatan (views/kegiatan/form.php)
+     * ------------------------------------------------------------------ */
+    var formKegiatan = document.getElementById('form-kegiatan');
+    if (!formKegiatan) return;
+
+    var inpIdPel = document.getElementById('inp-id-pelanggan');
+    var btnCekPel = document.getElementById('btn-cek-pelanggan');
+    var cekStatus = document.getElementById('cek-status');
+
+    function setStatus(text, cls) {
+        if (!cekStatus) return;
+        cekStatus.textContent = text || '';
+        cekStatus.className = 'small ' + (cls || 'muted');
+    }
+
+    function fillPelanggan(data) {
+        var map = {
+            nama: 'ro-nama',
+            alamat: 'ro-alamat',
+            tarif_daya: 'ro-tarif_daya',
+            nomor_meter: 'ro-nomor_meter',
+            nomor_modem: 'ro-nomor_modem',
+            gsm: 'ro-gsm',
+            berkas: 'ro-data_box',
+            kode_box: 'ro-kode_box',
+            nomor_map: 'ro-nomor_map'
+        };
+        Object.keys(map).forEach(function (key) {
+            var el = document.getElementById(map[key]);
+            if (!el) return;
+            var v = data ? data[key] : '';
+            el.textContent = (v === null || v === undefined || v === '') ? '-' : String(v);
+        });
+    }
+
+    function cekPelanggan() {
+        if (!inpIdPel) return;
+        var id = inpIdPel.value.trim();
+        if (!id) {
+            setStatus('Masukkan ID Pelanggan terlebih dahulu.', 'field-error');
+            inpIdPel.focus();
+            return;
+        }
+        setStatus('Mencari pelanggan…', 'muted');
+        fetch('index.php?r=pelanggan&aksi=cek&id_pelanggan=' + encodeURIComponent(id), {
+            headers: { 'Accept': 'application/json' },
+            credentials: 'same-origin'
+        })
+            .then(function (res) { return res.json().then(function (j) { return { ok: res.ok, body: j }; }); })
+            .then(function (r) {
+                if (r.ok && r.body && r.body.success) {
+                    fillPelanggan(r.body.data);
+                    setStatus('Pelanggan ditemukan: ' + (r.body.data.nama || id), 'success-text');
+                    // singkirkan pesan error pada field ID pelanggan
+                    if (inpIdPel.closest('.field')) {
+                        inpIdPel.closest('.field').classList.remove('has-error');
+                    }
+                } else {
+                    fillPelanggan(null);
+                    setStatus((r.body && r.body.message) || 'Pelanggan tidak ditemukan.', 'field-error');
+                }
+            })
+            .catch(function () {
+                setStatus('Gagal menghubungi server. Coba lagi.', 'field-error');
+            });
+    }
+
+    if (btnCekPel) {
+        btnCekPel.addEventListener('click', cekPelanggan);
+    }
+    if (inpIdPel) {
+        inpIdPel.addEventListener('keydown', function (ev) {
+            if (ev.key === 'Enter') {
+                ev.preventDefault();
+                cekPelanggan();
+            }
+        });
+        inpIdPel.addEventListener('blur', function () {
+            // isi otomatis jika ID pelanggan diubah dan dikosongkan
+            if (!inpIdPel.value.trim()) {
+                fillPelanggan(null);
+                setStatus('', 'muted');
+            }
+        });
+    }
+
+    /* ----------------------------- GPS ----------------------------- */
+    var inpKoordinat = document.getElementById('inp-koordinat');
+    var btnCekGps = document.getElementById('btn-cek-gps');
+    if (btnCekGps) {
+        btnCekGps.addEventListener('click', function () {
+            var val = (inpKoordinat && inpKoordinat.value || '').trim();
+            if (val) {
+                var m = val.match(/^\s*(-?\d+(?:[.,]\d+)?)\s*[,; ]\s*(-?\d+(?:[.,]\d+)?)\s*$/);
+                if (!m) {
+                    alert('Format koordinat tidak valid. Gunakan "lat,lng" mis. -6.233418,106.522042.');
+                    return;
+                }
+                var lat = parseFloat(m[1].replace(',', '.'));
+                var lng = parseFloat(m[2].replace(',', '.'));
+                if (lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+                    alert('Koordinat di luar rentang valid (lat -90..90, lng -180..180).');
+                    return;
+                }
+                setStatus('Koordinat valid: ' + lat.toFixed(6) + ', ' + lng.toFixed(6), 'success-text');
+                return;
+            }
+            // ambil dari browser (jika diizinkan)
+            if (!navigator.geolocation) {
+                alert('Browser tidak mendukung geolocation. Isi koordinat manual.');
+                return;
+            }
+            setStatus('Mengambil lokasi GPS…', 'muted');
+            navigator.geolocation.getCurrentPosition(function (pos) {
+                inpKoordinat.value = pos.coords.latitude.toFixed(6) + ',' + pos.coords.longitude.toFixed(6);
+                setStatus('Lokasi terisi dari GPS perangkat.', 'success-text');
+            }, function () {
+                setStatus('Izin lokasi ditolak / tidak tersedia. Isi koordinat manual.', 'field-error');
+            }, { enableHighAccuracy: true, timeout: 10000 });
+        });
+    }
+
+    /* ------------------- Field kondisional jenis kegiatan ------------------- */
+    var selJenis = document.getElementById('inp-jenis');
+    function applyRules() {
+        var nama = selJenis ? (selJenis.options[selJenis.selectedIndex] ? selJenis.options[selJenis.selectedIndex].text : '') : '';
+        var j = (nama || '').toLowerCase();
+        var rules = {
+            modem: j.indexOf('ganti modem') !== -1 || j.indexOf('pasang modem') !== -1,
+            gsm: j.indexOf('ganti gsm') !== -1 || j.indexOf('pasang gsm') !== -1,
+            segel: j.indexOf('segel') !== -1
+        };
+        document.querySelectorAll('.conditional-block').forEach(function (block) {
+            var rule = block.getAttribute('data-rule');
+            if (rules[rule]) {
+                block.classList.add('active');
+            } else {
+                block.classList.remove('active');
+            }
+        });
+    }
+    if (selJenis) {
+        selJenis.addEventListener('change', applyRules);
+        applyRules();
+    }
+
+    /* --------------------------- Preview foto --------------------------- */
+    document.querySelectorAll('.foto-input').forEach(function (input) {
+        input.addEventListener('change', function () {
+            var file = input.files && input.files[0];
+            var img = document.getElementById(input.getAttribute('data-preview'));
+            var plus = input.parentElement ? input.parentElement.querySelector('.foto-plus') : null;
+            if (!img) return;
+            if (!file) {
+                return;
+            }
+            var reader = new FileReader();
+            reader.onload = function (ev) {
+                img.src = ev.target.result;
+                img.classList.add('show');
+                if (plus) plus.classList.add('hidden');
+            };
+            reader.readAsDataURL(file);
+        });
+    });
+
+    /* --------------------- Reset form (kembalikan tampilan) --------------------- */
+    var btnReset = document.getElementById('btn-reset');
+    if (btnReset) {
+        btnReset.addEventListener('click', function () {
+            setTimeout(function () {
+                fillPelanggan(null);
+                setStatus('', 'muted');
+                document.querySelectorAll('.foto-input').forEach(function (input) {
+                    var img = document.getElementById(input.getAttribute('data-preview'));
+                    var plus = input.parentElement ? input.parentElement.querySelector('.foto-plus') : null;
+                    if (img) {
+                        img.classList.remove('show');
+                        img.removeAttribute('src');
+                    }
+                    if (plus) plus.classList.remove('hidden');
+                });
+                applyRules();
+            }, 0);
+        });
+    }
+})();
+
+/* Cegah submit ganda pada form bertanda data-once-submit (import) */
+(function () {
+    'use strict';
+    document.querySelectorAll('form[data-once-submit]').forEach(function (form) {
+        form.addEventListener('submit', function () {
+            var btn = form.querySelector('button[type=submit]');
+            if (btn) {
+                btn.disabled = true;
+                btn.textContent = 'Memproses…';
+            }
+        });
+    });
+})();

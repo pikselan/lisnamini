@@ -1,0 +1,15 @@
+# Konfigurasi lokal (berisi kredensial database)
+/config/config.local.php
+
+# File upload pengguna (foto kegiatan)
+/uploads/**
+!/uploads/.gitkeep
+
+# Log & file sementara
+*.log
+/tools/test/tmp/
+.DS_Store
+Thumbs.db
+
+# SQL hasil generate ulang (opsional di-commit; lihat tools/generate_sql.php)
+/sql/*.tmp.sql

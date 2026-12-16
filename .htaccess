@@ -1,0 +1,27 @@
+# Halaman utama diarahkan ke index.php (front controller)
+DirectoryIndex index.php
+
+# Folder & file internal tidak boleh diakses langsung lewat HTTP
+RedirectMatch 404 ^/(app|config|sql|views|docs)/.*$
+RedirectMatch 404 ^/tools/(?!install\.php$).*$
+RedirectMatch 404 ^/api/v1/_.*$
+RedirectMatch 404 ^/(router\.php|design\.md|progress\.md|readme\.md|\.gitignore)$
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+
+    # URL ramah untuk halaman: /dashboard -> index.php?r=dashboard (opsional)
+    RewriteCond %{REQUEST_FILENAME} !-f
+    RewriteCond %{REQUEST_FILENAME} !-d
+    RewriteCond %{REQUEST_URI} !^/api/
+    RewriteRule ^([a-zA-Z0-9_-]+)/?$ index.php?r=$1 [QSA,L]
+</IfModule>
+
+<IfModule mod_headers.c>
+    Header set X-Content-Type-Options "nosniff"
+    Header set X-Frame-Options "SAMEORIGIN"
+    Header set Referrer-Policy "strict-origin-when-cross-origin"
+</IfModule>
+
+# Cegah listing direktori
+Options -Indexes
