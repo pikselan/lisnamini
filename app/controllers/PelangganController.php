@@ -43,13 +43,15 @@ class PelangganController
     {
         $q = trim((string) ($_GET['q'] ?? ''));
         $page = max(1, (int) ($_GET['page'] ?? 1));
-        $result = Pelanggan::paginate($instansi, $q, $page);
+        $sort = sort_state(Pelanggan::SORTABLE, 'created_at', 'desc');
+        $result = Pelanggan::paginate($instansi, $q, $page, Pelanggan::PER_PAGE, $sort);
 
         View::render('pelanggan/index', [
             'title'    => 'Data Pelanggan',
             'instansi' => $instansi,
             'q'        => $q,
             'result'   => $result,
+            'sort'     => $sort,
         ]);
     }
 

@@ -4,6 +4,11 @@
 /** @var array $result */
 /** @var array $jenisList */
 /** @var array $fotoFields */
+$sort = $sort ?? ['key' => 'created_at', 'dir' => 'desc'];
+$sortParams = array_filter([
+    'r' => 'kegiatan', 'q' => $filters['q'], 'jenis' => $filters['jenis'] ?: null,
+    'dari' => $filters['dari'], 'sampai' => $filters['sampai'], 'petugas' => $filters['petugas'],
+]);
 $canCreate = Auth::can('kegiatan.create');
 $canEdit   = Auth::can('kegiatan.update');
 $canDelete = Auth::can('kegiatan.delete');
@@ -11,6 +16,7 @@ $backUrl = 'index.php?' . http_build_query(array_filter([
     'r' => 'kegiatan', 'q' => $filters['q'], 'jenis' => $filters['jenis'] ?: null,
     'dari' => $filters['dari'], 'sampai' => $filters['sampai'], 'petugas' => $filters['petugas'],
     'page' => $result['page'] > 1 ? $result['page'] : null,
+    'sort' => $sort['key'], 'dir' => $sort['dir'],
 ]));
 $hasFilter = $filters['q'] !== '' || $filters['jenis'] > 0 || $filters['dari'] !== '' || $filters['sampai'] !== '' || $filters['petugas'] !== '';
 ?>
@@ -55,12 +61,12 @@ $hasFilter = $filters['q'] !== '' || $filters['jenis'] > 0 || $filters['dari'] !
             <table class="table table-striped">
                 <thead>
                 <tr>
-                    <th>Tanggal</th>
-                    <th>ID Pelanggan</th>
-                    <th>Nama</th>
-                    <th>Jenis Kegiatan</th>
-                    <th>Kondisi Box / Meter</th>
-                    <th>Petugas</th>
+                    <?= sort_th('Tanggal', 'created_at', $sort, $sortParams) ?>
+                    <?= sort_th('ID Pelanggan', 'id_pelanggan', $sort, $sortParams) ?>
+                    <?= sort_th('Nama', 'nama', $sort, $sortParams) ?>
+                    <?= sort_th('Jenis Kegiatan', 'kegiatan_jenis', $sort, $sortParams) ?>
+                    <?= sort_th('Kondisi Box / Meter', 'kondisi_box', $sort, $sortParams) ?>
+                    <?= sort_th('Petugas', 'petugas', $sort, $sortParams) ?>
                     <th>Foto</th>
                     <th class="actions-col">Aksi</th>
                 </tr>
@@ -113,6 +119,7 @@ $hasFilter = $filters['q'] !== '' || $filters['jenis'] > 0 || $filters['dari'] !
                 $baseParams = array_filter([
                     'r' => 'kegiatan', 'q' => $filters['q'], 'jenis' => $filters['jenis'] ?: null,
                     'dari' => $filters['dari'], 'sampai' => $filters['sampai'], 'petugas' => $filters['petugas'],
+                    'sort' => $sort['key'], 'dir' => $sort['dir'],
                 ]);
                 $mk = static function (int $p) use ($baseParams): string {
                     return 'index.php?' . http_build_query(array_merge($baseParams, ['page' => $p]));

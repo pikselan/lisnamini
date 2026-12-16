@@ -315,6 +315,16 @@ fieldset {
 .inline-input { padding: 7px 9px; border-radius: 8px; background: var(--bg-2); border: 1px solid var(--border); color: var(--text); }
 .inline-input.grow { flex: 1; min-width: 140px; }
 
+/* ---------- Header tabel yang bisa diurutkan (klik judul kolom) ---------- */
+.sortable a { color: inherit; font-weight: inherit; }
+.sortable a:hover { color: var(--primary); text-decoration: none; }
+.sortable .sort-arrow { font-size: 10px; opacity: .55; }
+.sortable.sorted a { color: var(--primary); }
+.sortable.sorted .sort-arrow { opacity: 1; }
+.table-sort-trigger { display: inline-flex; align-items: center; gap: 5px; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: inherit; cursor: pointer; }
+.table-sort-trigger:hover, .sortable.sorted .table-sort-trigger { color: var(--primary); }
+.table-sort-trigger:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; border-radius: 2px; }
+
 /* ---------- Toggle tema gelap/terang ---------- */
 .theme-toggle {
     display: inline-flex; align-items: center; gap: 6px;

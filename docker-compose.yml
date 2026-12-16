@@ -1,0 +1,51 @@
+# Jalankan pertama kali dengan: docker compose up --build -d
+# Aplikasi menunggu MySQL sehat, membuat schema + seed + tabel instansi otomatis.
+services:
+  db:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-ganti-password-root-ini}
+      MYSQL_DATABASE: ${DB_NAME:-lisnatel_single}
+      MYSQL_USER: ${DB_USER:-lisna}
+      MYSQL_PASSWORD: ${DB_PASS:-ganti-password-aplikasi-ini}
+      TZ: Asia/Jakarta
+    volumes:
+      - lisna_db:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u root -p\"$${MYSQL_ROOT_PASSWORD}\" --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DB_HOST: db
+      DB_PORT: 3306
+      DB_NAME: ${DB_NAME:-lisnatel_single}
+      DB_USER: ${DB_USER:-lisna}
+      DB_PASS: ${DB_PASS:-ganti-password-aplikasi-ini}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-ganti-password-root-ini}
+      APP_DEBUG: ${APP_DEBUG:-0}
+      PHP_UPLOAD_MAX_FILESIZE: 20M
+      PHP_POST_MAX_SIZE: 25M
+      PHP_MAX_EXECUTION_TIME: 300
+      TZ: Asia/Jakarta
+    ports:
+      - "${WEB_PORT:-8080}:80"
+    volumes:
+      - lisna_uploads:/app/uploads
+      - lisna_state:/var/lib/lisna
+
+volumes:
+  lisna_db:
+  lisna_uploads:
+  lisna_state:

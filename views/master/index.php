@@ -41,7 +41,7 @@ $tab = $tab === 'opsi' ? 'opsi' : 'jenis';
                     <th>Nama Jenis Kegiatan</th>
                     <th>Status</th>
                     <th class="num">Dipakai</th>
-                    <th>Aksi</th>
+                    <th class="actions-col">Aksi</th>
                 </tr>
                 </thead>
                 <tbody>

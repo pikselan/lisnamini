@@ -5,7 +5,9 @@
 $canCreate = Auth::can('pelanggan.create');
 $canEdit   = Auth::can('pelanggan.update');
 $canDelete = Auth::can('pelanggan.delete');
-$backUrl = url('pelanggan', array_filter(['q' => $q, 'page' => $result['page'] > 1 ? $result['page'] : null]));
+$sort = $sort ?? ['key' => 'created_at', 'dir' => 'desc'];
+$sortParams = array_filter(['r' => 'pelanggan', 'q' => $q]);
+$backUrl = url('pelanggan', array_filter(['q' => $q, 'page' => $result['page'] > 1 ? $result['page'] : null, 'sort' => $sort['key'], 'dir' => $sort['dir']]));
 ?>
 <div class="page-head">
     <div>
@@ -40,15 +42,15 @@ $backUrl = url('pelanggan', array_filter(['q' => $q, 'page' => $result['page'] >
             <table class="table table-striped">
                 <thead>
                 <tr>
-                    <th>ID Pelanggan</th>
-                    <th>Nama</th>
-                    <th>Alamat</th>
-                    <th>Tarif/Daya</th>
-                    <th>No Meter</th>
-                    <th>No Modem</th>
-                    <th>GSM / Provider</th>
-                    <th>Box / Map</th>
-                    <th>Tanggal</th>
+                    <?= sort_th('ID Pelanggan', 'id_pelanggan', $sort, $sortParams) ?>
+                    <?= sort_th('Nama', 'nama', $sort, $sortParams) ?>
+                    <?= sort_th('Alamat', 'alamat', $sort, $sortParams) ?>
+                    <?= sort_th('Tarif/Daya', 'tarif_daya', $sort, $sortParams) ?>
+                    <?= sort_th('No Meter', 'nomor_meter', $sort, $sortParams) ?>
+                    <?= sort_th('No Modem', 'nomor_modem', $sort, $sortParams) ?>
+                    <?= sort_th('GSM / Provider', 'gsm', $sort, $sortParams) ?>
+                    <?= sort_th('Box / Map', 'kode_box', $sort, $sortParams) ?>
+                    <?= sort_th('Tanggal', 'created_at', $sort, $sortParams) ?>
                     <th class="actions-col">Aksi</th>
                 </tr>
                 </thead>
@@ -89,7 +91,7 @@ $backUrl = url('pelanggan', array_filter(['q' => $q, 'page' => $result['page'] >
         <?php if ($result['pages'] > 1): ?>
             <nav class="pagination">
                 <?php
-                $baseParams = array_filter(['r' => 'pelanggan', 'q' => $q]);
+                $baseParams = array_merge($sortParams, ['sort' => $sort['key'], 'dir' => $sort['dir']]);
                 $mk = static function (int $p) use ($baseParams): string {
                     return 'index.php?' . http_build_query(array_merge($baseParams, ['page' => $p]));
                 };

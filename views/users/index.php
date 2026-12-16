@@ -5,6 +5,11 @@
 /** @var array $roleOptions */
 /** @var array $instansiList */
 /** @var bool $canManage */
+$sort = $sort ?? ['key' => 'name', 'dir' => 'asc'];
+$sortParams = array_filter([
+    'r' => 'users', 'q' => $filters['q'], 'role' => $filters['role'],
+    'instansi' => $filters['instansi'] ?: null,
+]);
 $canManageFull = Auth::can('user.manage');
 $canCreate = Auth::can('user.manage') || Auth::can('user.create_petugas');
 $hasFilter = $filters['q'] !== '' || $filters['role'] !== '' || $filters['instansi'] > 0;
@@ -12,6 +17,7 @@ $backUrl = 'index.php?' . http_build_query(array_filter([
     'r' => 'users', 'q' => $filters['q'], 'role' => $filters['role'],
     'instansi' => $filters['instansi'] ?: null,
     'page' => $result['page'] > 1 ? $result['page'] : null,
+    'sort' => $sort['key'], 'dir' => $sort['dir'],
 ]));
 ?>
 <div class="page-head">
@@ -64,12 +70,12 @@ $backUrl = 'index.php?' . http_build_query(array_filter([
             <table class="table table-striped">
                 <thead>
                 <tr>
-                    <th>Nama</th>
-                    <th>Email</th>
-                    <th>Role</th>
-                    <th>Instansi</th>
-                    <th>Status</th>
-                    <th>Login Terakhir</th>
+                    <?= sort_th('Nama', 'name', $sort, $sortParams) ?>
+                    <?= sort_th('Email', 'email', $sort, $sortParams) ?>
+                    <?= sort_th('Role', 'role', $sort, $sortParams) ?>
+                    <?= sort_th('Instansi', 'instansi', $sort, $sortParams) ?>
+                    <?= sort_th('Status', 'status', $sort, $sortParams) ?>
+                    <?= sort_th('Login Terakhir', 'last_login_at', $sort, $sortParams) ?>
                     <th class="actions-col">Aksi</th>
                 </tr>
                 </thead>
@@ -116,6 +122,7 @@ $backUrl = 'index.php?' . http_build_query(array_filter([
                 $baseParams = array_filter([
                     'r' => 'users', 'q' => $filters['q'], 'role' => $filters['role'],
                     'instansi' => $filters['instansi'] ?: null,
+                    'sort' => $sort['key'], 'dir' => $sort['dir'],
                 ]);
                 $mk = static function (int $p) use ($baseParams): string {
                     return 'index.php?' . http_build_query(array_merge($baseParams, ['page' => $p]));

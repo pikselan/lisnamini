@@ -33,6 +33,75 @@
         setTheme(currentTheme() === 'light' ? 'dark' : 'light');
     });
 
+
+    /* ------------------------------------------------------------------
+     * Sort kolom tabel: aktif untuk seluruh tabel web tanpa perlu reload.
+     * Daftar paginasi utama (Pelanggan) memakai link sort server-side sendiri.
+     * ------------------------------------------------------------------ */
+    var tableSortState = new WeakMap();
+    function cellValue(row, index) {
+        var cell = row.cells[index];
+        return cell ? cell.textContent.trim().replace(/\s+/g, ' ') : '';
+    }
+    function parseSortValue(value) {
+        // Tanggal tampilan dd/mm/yyyy [hh:mm] atau ISO yyyy-mm-dd.
+        var dmy = value.match(/^(\d{1,2})[\/-](\d{1,2})[\/-](\d{4})(?:\s+(\d{1,2}):(\d{2}))?$/);
+        if (dmy) return { type: 'date', value: new Date(+dmy[3], +dmy[2] - 1, +dmy[1], +(dmy[4] || 0), +(dmy[5] || 0)).getTime() };
+        var iso = value.match(/^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2})(?::(\d{2}))?)?/);
+        if (iso) return { type: 'date', value: new Date(+iso[1], +iso[2] - 1, +iso[3], +(iso[4] || 0), +(iso[5] || 0), +(iso[6] || 0)).getTime() };
+        var normalized = value.replace(/\./g, '').replace(',', '.').replace(/[^\d+\-.]/g, '');
+        if (normalized && /^[-+]?\d+(?:\.\d+)?$/.test(normalized)) return { type: 'number', value: Number(normalized) };
+        return { type: 'text', value: value };
+    }
+    document.querySelectorAll('.table thead').forEach(function (thead) {
+        var table = thead.closest('table');
+        if (!table || !table.tBodies.length || !thead.rows.length) return;
+        Array.prototype.forEach.call(thead.rows[0].cells, function (th, index) {
+            // Header dengan anchor sudah mengirim parameter sort server-side; kolom aksi tidak diurutkan.
+            if (th.querySelector('a') || th.classList.contains('actions-col') || th.hasAttribute('data-no-sort')) return;
+            th.classList.add('sortable');
+            var label = th.textContent.trim();
+            var button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'table-sort-trigger';
+            button.setAttribute('aria-label', 'Urutkan berdasarkan ' + label);
+            button.innerHTML = '<span></span><span class="sort-arrow" aria-hidden="true">↕</span>';
+            button.querySelector('span').textContent = label;
+            th.textContent = '';
+            th.appendChild(button);
+            th.addEventListener('click', function (ev) {
+                if (ev.target.closest('button') !== button) return;
+                var previous = tableSortState.get(table);
+                var direction = previous && previous.index === index && previous.direction === 1 ? -1 : 1;
+                tableSortState.set(table, { index: index, direction: direction });
+                Array.prototype.forEach.call(thead.rows[0].cells, function (other) {
+                    other.removeAttribute('aria-sort');
+                    var arrow = other.querySelector('.sort-arrow');
+                    if (arrow) arrow.textContent = '↕';
+                    other.classList.remove('sorted');
+                });
+                th.setAttribute('aria-sort', direction === 1 ? 'ascending' : 'descending');
+                th.classList.add('sorted');
+                button.querySelector('.sort-arrow').textContent = direction === 1 ? '▲' : '▼';
+                Array.prototype.forEach.call(table.tBodies, function (tbody) {
+                    var rows = Array.prototype.slice.call(tbody.rows);
+                    rows.sort(function (a, b) {
+                        var av = parseSortValue(cellValue(a, index));
+                        var bv = parseSortValue(cellValue(b, index));
+                        var cmp;
+                        if (av.type === 'number' && bv.type === 'number' || av.type === 'date' && bv.type === 'date') {
+                            cmp = av.value - bv.value;
+                        } else {
+                            cmp = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' }).compare(String(av.value), String(bv.value));
+                        }
+                        return direction * cmp;
+                    });
+                    rows.forEach(function (row) { tbody.appendChild(row); });
+                });
+            });
+        });
+    });
+
     // Konfirmasi aksi hapus
     document.addEventListener('submit', function (ev) {
         var form = ev.target;

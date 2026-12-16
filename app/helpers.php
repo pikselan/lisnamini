@@ -147,6 +147,83 @@ function client_ip(): string
 }
 
 /**
+ * Baca status sort dari query string (?sort=...&dir=...) dengan validasi whitelist.
+ *
+ * @param array $sortable daftar kunci yang diizinkan (kunci => ekspresi SQL / true)
+ * @param string $keyParam nama parameter kunci (default 'sort'; tabel tambahan di
+ *                         halaman yang sama memakai nama lain, mis. 'sort_jenis')
+ * @return array{key:string, dir:string}
+ */
+function sort_state(array $sortable, string $defaultKey, string $defaultDir = 'asc', string $keyParam = 'sort', string $dirParam = 'dir'): array
+{
+    $rawKey = $_GET[$keyParam] ?? '';
+    $rawDir = $_GET[$dirParam] ?? '';
+    $key = is_scalar($rawKey) ? (string) $rawKey : '';
+    $dir = is_scalar($rawDir) ? strtolower((string) $rawDir) : '';
+    if (!isset($sortable[$key])) {
+        $key = $defaultKey;
+        $dir = $defaultDir;
+    }
+    if ($dir !== 'asc' && $dir !== 'desc') {
+        $dir = $defaultDir;
+    }
+    return ['key' => $key, 'dir' => $dir];
+}
+
+/**
+ * Header tabel yang bisa diklik untuk mengurutkan (server-side).
+ * Klik kolom lain → asc; klik kolom yang sama → balik arah.
+ * Mengembalikan HTML <th> lengkap (echo langsung, jangan di-escape).
+ *
+ * @param array $sort hasil sort_state()
+ * @param array $baseParams parameter query yang dipertahankan (r, filter, ...)
+ *                          tanpa page/sort/dir
+ */
+function sort_th(string $label, string $key, array $sort, array $baseParams, string $class = '', string $keyParam = 'sort', string $dirParam = 'dir'): string
+{
+    $active = ($sort['key'] ?? '') === $key;
+    $dir = ($sort['dir'] ?? 'asc') === 'desc' ? 'desc' : 'asc';
+    $nextDir = ($active && $dir === 'asc') ? 'desc' : 'asc';
+    $arrow = $active ? ($dir === 'asc' ? '▲' : '▼') : '↕';
+    $params = array_merge($baseParams, [$keyParam => $key, $dirParam => $nextDir]);
+    $url = 'index.php?' . http_build_query($params);
+    $cls = trim('sortable' . ($active ? ' sorted' : '') . ($class !== '' ? ' ' . $class : ''));
+    $aria = $active ? ($dir === 'asc' ? 'ascending' : 'descending') : 'none';
+    return '<th class="' . e($cls) . '" aria-sort="' . $aria . '">'
+        . '<a href="' . e($url) . '" title="Urutkan berdasarkan ' . e($label) . '">'
+        . e($label) . ' <span class="sort-arrow" aria-hidden="true">' . $arrow . '</span></a></th>';
+}
+
+/**
+ * Urutkan baris di PHP (untuk daftar kecil / hasil agregat).
+ *
+ * @param array $rows daftar baris (array)
+ * @param array $sort hasil sort_state()
+ * @param array $getters kunci => callable(array $row): mixed (nilai pembanding)
+ */
+function sort_rows(array $rows, array $sort, array $getters): array
+{
+    $key = (string) ($sort['key'] ?? '');
+    if (!isset($getters[$key])) {
+        return $rows;
+    }
+    $dir = (($sort['dir'] ?? 'asc') === 'desc') ? -1 : 1;
+    $get = $getters[$key];
+    usort($rows, static function ($a, $b) use ($get, $dir): int {
+        $va = $get($a);
+        $vb = $get($b);
+        if ($va === $vb) {
+            return 0;
+        }
+        if (is_numeric($va) && is_numeric($vb)) {
+            return $dir * ((float) $va <=> (float) $vb);
+        }
+        return $dir * strnatcasecmp((string) $va, (string) $vb);
+    });
+    return $rows;
+}
+
+/**
  * Request body JSON (untuk API).
  */
 function json_input(): array

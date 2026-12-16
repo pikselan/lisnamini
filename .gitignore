@@ -1,5 +1,8 @@
 # Konfigurasi lokal (berisi kredensial database)
 /config/config.local.php
+.env
+.env.*
+!.env.example
 
 # File upload pengguna (foto kegiatan)
 /uploads/**

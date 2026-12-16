@@ -31,6 +31,15 @@ class Kegiatan
 
     public const PER_PAGE = 25;
 
+    public const SORTABLE = [
+        'created_at' => 'created_at',
+        'id_pelanggan' => 'id_pelanggan',
+        'nama' => 'nama',
+        'kegiatan_jenis' => 'kegiatan_jenis',
+        'kondisi_box' => 'kondisi_box',
+        'petugas' => 'petugas',
+    ];
+
     public static function table(array $instansi): string
     {
         return Instansi::kegiatanTable($instansi);
@@ -41,7 +50,7 @@ class Kegiatan
      * Filter: dari, sampai (Y-m-d pada created_at), q (id_pelanggan/nama/no_ba/petugas), jenis (id), petugas
      * @return array{rows: array, total: int, page: int, pages: int, per_page: int}
      */
-    public static function paginate(array $instansi, array $filters = [], int $page = 1, int $perPage = self::PER_PAGE): array
+    public static function paginate(array $instansi, array $filters = [], int $page = 1, int $perPage = self::PER_PAGE, array $sort = []): array
     {
         $db = Database::instance();
         $t = self::table($instansi);
@@ -82,11 +91,13 @@ class Kegiatan
         $page = min(max(1, $page), $pages);
         $offset = ($page - 1) * $perPage;
 
+        $orderExpr = self::SORTABLE[$sort['key'] ?? ''] ?? 'created_at';
+        $orderDir = (($sort['dir'] ?? 'desc') === 'asc') ? 'ASC' : 'DESC';
         $rows = $db->query(
             "SELECT id, id_pelanggan, nama, no_ba, kegiatan_id, kegiatan_jenis, kondisi_box, kondisi_meter,
                     petugas, created_at, foto_kwh, foto_mcb, foto_box_app, foto_modem, foto_ba,
                     foto_bangunan, foto_1, foto_2, foto_3, foto_4
-             FROM `$t` WHERE $whereSql ORDER BY created_at DESC, id DESC
+             FROM `$t` WHERE $whereSql ORDER BY $orderExpr $orderDir, id $orderDir
              LIMIT " . (int) $perPage . ' OFFSET ' . (int) $offset,
             $params
         );
