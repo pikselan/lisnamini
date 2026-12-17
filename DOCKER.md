@@ -34,6 +34,35 @@ Buka `https://<DOMAIN>` sesuai nilai `.env`. Nginx proxy mendeteksi container we
 
 Sebagai akses HTTP sementara, Compose juga memetakan port host `${WEB_PORT:-9000}` ke port 80 container. Misalnya dengan `WEB_PORT=9000`, aplikasi bisa dicoba di `http://<IP-PUBLIK>:9000` tanpa menunggu sertifikat. Pastikan port host tersebut bebas dan firewall mengizinkannya; bila sudah dipakai, ubah `WEB_PORT` ke port lain di `.env`. Akses IP langsung ini tidak menggunakan HTTPS dan tidak menggantikan pemeriksaan routing domain/proxy.
 
+## Folder upload dan migrasi dari named volume lama
+
+Compose sekarang bind-mount folder proyek `./uploads` ke `/app/uploads` di container. File foto baru akan terlihat langsung di folder `uploads` di host. Folder tersebut diabaikan Git. Skrip container menyiapkan permission direktori saat start.
+
+Jika sebelumnya sudah menjalankan versi Compose yang menyimpan foto di named volume `lisna_uploads`, **salin dulu isi volume lama sebelum container web dibuat ulang dengan bind mount**. Setelah `git pull` versi terbaru, jalankan dari direktori proyek:
+
+```sh
+# Simpan ID container yang masih memakai volume lama, lalu hentikan web.
+WEB_CID=$(docker compose ps -q web)
+test -n "$WEB_CID" || { echo "Container web lama tidak ditemukan"; exit 1; }
+docker compose stop web
+
+# Salin (bukan pindahkan) isi /app/uploads dari volume lama ke folder host.
+mkdir -p ./uploads
+docker cp "${WEB_CID}:/app/uploads/." ./uploads/
+
+# Periksa salinan sebelum beralih ke bind mount.
+du -sh ./uploads
+find ./uploads -type f | head
+```
+
+Setelah jumlah/ukuran file terlihat benar, mulai ulang service memakai Compose baru:
+
+```sh
+docker compose up -d --build web
+```
+
+Pastikan file dapat dilihat di host (`find ./uploads -type f`) dan dari container (`docker compose exec web find /app/uploads -type f | head`), lalu uji buka foto dari aplikasi. Perintah `docker cp` menyalin file; volume lama tidak dihapus dan dapat dipakai untuk rollback. Jangan jalankan `docker compose down -v` sebelum verifikasi—perintah itu menghapus volume database/state yang dideklarasikan Compose juga. Jika perlu rollback, hentikan web dan ubah mount kembali ke `lisna_uploads:/app/uploads` (deklarasikan lagi volume itu), lalu start service.
+
 Database MySQL Compose tidak mempublikasikan port 3306 ke host; hanya container aplikasi yang mengaksesnya melalui jaringan privat Compose (`DB_HOST=db`). Karena itu tidak bentrok dengan MariaDB host di port 3306.
 
 ## Alternatif: Traefik
@@ -48,7 +77,7 @@ Jangan menjalankan Traefik alternatif bersama proxy SSL yang sama-sama mengikat 
 
 ## Instalasi dan data
 
-Saat MySQL sehat, container web menjalankan `tools/install.php` otomatis satu kali: schema, seed akun awal, dan tabel semua instansi dibuat. Penanda instalasi, database, dan foto tersimpan pada volume Compose.
+Saat MySQL sehat, container web menjalankan `tools/install.php` otomatis satu kali: schema, seed akun awal, dan tabel semua instansi dibuat. Database dan penanda instalasi tersimpan pada volume Compose; foto ada di folder bind mount `./uploads`.
 
 Login demo awal (segera ganti password setelah login):
 
@@ -57,4 +86,4 @@ Login demo awal (segera ganti password setelah login):
 - `staff@lisna.test` / `Staff@2026`
 - `petugas@lisna.test` / `Petugas@2026`
 
-`docker compose down` menghentikan layanan tanpa menghapus data. Untuk menghapus database, foto, dan status instalasi (operasi destruktif), gunakan `docker compose down -v`.
+`docker compose down` menghentikan layanan tanpa menghapus data. `docker compose down -v` menghapus volume database dan status instalasi; folder bind mount `./uploads` tetap berada di host, tetapi selalu buat cadangan sebelum operasi destruktif.
