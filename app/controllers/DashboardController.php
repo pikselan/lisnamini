@@ -52,9 +52,10 @@ class DashboardController
             'per_instansi' => [],
             'terbaru' => [],
             'per_jenis' => [],
-            'per_petugas_bulan' => [],
+            'tren_bulanan' => ['days' => (int) $monthStart->format('t'), 'series' => []],
             'per_petugas_hari' => [],
         ];
+        $monthlyStaffByDay = [];
 
         $hasData = true;
         try {
@@ -87,14 +88,18 @@ class DashboardController
                 ];
 
                 $monthRows = $db->query(
-                    "SELECT COALESCE(NULLIF(TRIM(petugas), ''), '(tanpa petugas)') AS petugas, COUNT(*) AS total
+                    "SELECT DATE(created_at) AS tanggal,
+                            COALESCE(NULLIF(TRIM(petugas), ''), '(tanpa petugas)') AS petugas,
+                            COUNT(*) AS total
                      FROM `$tKeg` WHERE deleted_at IS NULL AND created_at >= ? AND created_at < ?
-                     GROUP BY COALESCE(NULLIF(TRIM(petugas), ''), '(tanpa petugas)')",
+                     GROUP BY DATE(created_at), COALESCE(NULLIF(TRIM(petugas), ''), '(tanpa petugas)')
+                     ORDER BY tanggal ASC, petugas ASC",
                     [$monthStart->format('Y-m-d 00:00:00'), $monthEnd->format('Y-m-d 00:00:00')]
                 );
                 foreach ($monthRows as $row) {
                     $name = (string) $row['petugas'];
-                    $stats['per_petugas_bulan'][$name] = ($stats['per_petugas_bulan'][$name] ?? 0) + (int) $row['total'];
+                    $day = (int) date('j', strtotime((string) $row['tanggal']));
+                    $monthlyStaffByDay[$name][$day] = ($monthlyStaffByDay[$name][$day] ?? 0) + (int) $row['total'];
                 }
 
                 $dailyRows = $db->query(
@@ -128,7 +133,19 @@ class DashboardController
             error_log('[lisna] dashboard: ' . $e->getMessage());
         }
 
-        arsort($stats['per_petugas_bulan']);
+        uasort($monthlyStaffByDay, static function (array $a, array $b): int {
+            return array_sum($b) <=> array_sum($a);
+        });
+        $monthDays = (int) $monthStart->format('t');
+        $monthlySeries = [];
+        foreach ($monthlyStaffByDay as $name => $byDay) {
+            $values = [];
+            for ($day = 1; $day <= $monthDays; $day++) {
+                $values[] = (int) ($byDay[$day] ?? 0);
+            }
+            $monthlySeries[] = ['name' => (string) $name, 'values' => $values];
+        }
+        $stats['tren_bulanan'] = ['days' => $monthDays, 'series' => $monthlySeries];
         arsort($stats['per_petugas_hari']);
 
         View::render('dashboard/index', [

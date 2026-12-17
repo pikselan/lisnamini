@@ -13,10 +13,35 @@ $monthOptions = $monthOptions ?? [];
 $selectedMonth = $selectedMonth ?? date('Y-m');
 $selectedMonthLabel = $selectedMonthLabel ?? $selectedMonth;
 $todayLabel = $todayLabel ?? date('d/m/Y');
-$monthlyStaff = $stats['per_petugas_bulan'] ?? [];
 $dailyStaff = $stats['per_petugas_hari'] ?? [];
-$monthlyMax = max(1, (int) (max($monthlyStaff ?: [0])));
 $dailyMax = max(1, (int) (max($dailyStaff ?: [0])));
+$trend = $stats['tren_bulanan'] ?? ['days' => (int) date('t'), 'series' => []];
+$trendDays = max(1, (int) ($trend['days'] ?? date('t')));
+$trendSeries = $trend['series'] ?? [];
+$trendColors = ['#16aee0', '#ff6947', '#cd5a87', '#6c8bd0', '#ff5875', '#0879b7', '#a8e3d9', '#ed82ba', '#008bc9', '#79ad45', '#9c6ade', '#d18c2f'];
+$trendMax = 0;
+foreach ($trendSeries as $series) {
+    foreach (($series['values'] ?? []) as $pointValue) {
+        $trendMax = max($trendMax, (int) $pointValue);
+    }
+}
+$trendStep = max(1, (int) ceil(max(1, $trendMax) / 5));
+$trendYMax = $trendStep * 5;
+$svgWidth = 1200;
+$svgHeight = 390;
+$plotLeft = 58;
+$plotRight = 20;
+$plotTop = 28;
+$plotBottom = 62;
+$plotWidth = $svgWidth - $plotLeft - $plotRight;
+$plotHeight = $svgHeight - $plotTop - $plotBottom;
+$xForDay = static function (int $day) use ($plotLeft, $plotWidth, $trendDays): float {
+    return $plotLeft + (($day - 1) / max(1, $trendDays - 1)) * $plotWidth;
+};
+$yForValue = static function (int $value) use ($plotTop, $plotHeight, $trendYMax): float {
+    return $plotTop + (1 - ($value / $trendYMax)) * $plotHeight;
+};
+$monthShort = [1 => 'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'][(int) substr($selectedMonth, 5, 2)] ?? '';
 ?>
 <div class="page-head">
     <div>
@@ -60,41 +85,6 @@ $dailyMax = max(1, (int) (max($dailyStaff ?: [0])));
 </section>
 
 <div class="activity-chart-grid">
-    <section class="card activity-chart-card">
-        <div class="chart-card-head">
-            <div>
-                <h2>Kegiatan per Petugas</h2>
-                <p class="muted small">Jumlah data yang diinput selama <?= e($selectedMonthLabel) ?></p>
-            </div>
-            <form method="get" action="index.php" class="chart-month-filter">
-                <input type="hidden" name="r" value="dashboard">
-                <?php if ($isSuper && $scope === 'all'): ?>
-                    <input type="hidden" name="scope" value="all">
-                <?php endif; ?>
-                <label class="visually-hidden" for="dashboard-month">Pilih bulan dan tahun</label>
-                <select id="dashboard-month" name="bulan" onchange="this.form.submit()" aria-label="Pilih bulan dan tahun">
-                    <?php foreach ($monthOptions as $monthKey => $monthLabel): ?>
-                        <option value="<?= e($monthKey) ?>" <?= $selectedMonth === $monthKey ? 'selected' : '' ?>><?= e($monthLabel) ?></option>
-                    <?php endforeach; ?>
-                </select>
-            </form>
-        </div>
-        <?php if (!$monthlyStaff): ?>
-            <p class="chart-empty muted">Belum ada kegiatan pada bulan <?= e($selectedMonthLabel) ?>.</p>
-        <?php else: ?>
-            <div class="activity-bar-list" role="list" aria-label="Kegiatan per petugas pada <?= e($selectedMonthLabel) ?>">
-                <?php foreach ($monthlyStaff as $staffName => $total): ?>
-                    <?php $barWidth = (int) round(((int) $total / $monthlyMax) * 100); ?>
-                    <div class="activity-bar-row" role="listitem">
-                        <span class="activity-bar-label" title="<?= e($staffName) ?>"><?= e($staffName) ?></span>
-                        <span class="activity-bar-track"><span class="activity-bar-fill" style="width:<?= $barWidth ?>%"></span></span>
-                        <strong class="activity-bar-value"><?= number_format((int) $total, 0, ',', '.') ?> <small>data</small></strong>
-                    </div>
-                <?php endforeach; ?>
-            </div>
-        <?php endif; ?>
-    </section>
-
     <section class="card activity-chart-card">
         <div class="chart-card-head">
             <div>
@@ -148,6 +138,85 @@ $dailyMax = max(1, (int) (max($dailyStaff ?: [0])));
     </div>
 </section>
 <?php endif; ?>
+
+<section class="card staff-trend-card">
+    <div class="chart-card-head">
+        <div>
+            <h2>Grafik Pekerjaan Bulan <?= e($selectedMonthLabel) ?></h2>
+            <p class="muted small">Total kegiatan harian berdasarkan petugas</p>
+        </div>
+        <form method="get" action="index.php" class="chart-month-filter">
+            <input type="hidden" name="r" value="dashboard">
+            <?php if ($isSuper && $scope === 'all'): ?>
+                <input type="hidden" name="scope" value="all">
+            <?php endif; ?>
+            <label class="visually-hidden" for="dashboard-chart-month">Pilih bulan dan tahun</label>
+            <select id="dashboard-chart-month" name="bulan" onchange="this.form.submit()" aria-label="Pilih bulan dan tahun">
+                <?php foreach ($monthOptions as $monthKey => $monthLabel): ?>
+                    <option value="<?= e($monthKey) ?>" <?= $selectedMonth === $monthKey ? 'selected' : '' ?>><?= e($monthLabel) ?></option>
+                <?php endforeach; ?>
+            </select>
+        </form>
+    </div>
+    <?php if (!$trendSeries): ?>
+        <p class="chart-empty muted">Belum ada kegiatan pada bulan <?= e($selectedMonthLabel) ?>.</p>
+    <?php else: ?>
+        <div class="staff-trend-scroll">
+            <svg class="staff-trend-svg" viewBox="0 0 <?= $svgWidth ?> <?= $svgHeight ?>" role="img" aria-label="Grafik garis total pekerjaan harian per petugas selama <?= e($selectedMonthLabel) ?>">
+                <?php for ($tick = 0; $tick <= $trendYMax; $tick += $trendStep): ?>
+                    <?php $tickY = $yForValue($tick); ?>
+                    <line class="trend-grid-line" x1="<?= $plotLeft ?>" y1="<?= $tickY ?>" x2="<?= $svgWidth - $plotRight ?>" y2="<?= $tickY ?>" />
+                    <text class="trend-axis-text" x="<?= $plotLeft - 10 ?>" y="<?= $tickY + 4 ?>" text-anchor="end"><?= (int) $tick ?></text>
+                <?php endfor; ?>
+                <?php $xStride = $trendDays > 20 ? 2 : 2; ?>
+                <?php for ($day = 1; $day <= $trendDays; $day += $xStride): ?>
+                    <?php $tickX = $xForDay($day); ?>
+                    <line class="trend-x-tick" x1="<?= $tickX ?>" y1="<?= $svgHeight - $plotBottom ?>" x2="<?= $tickX ?>" y2="<?= $svgHeight - $plotBottom + 5 ?>" />
+                    <text class="trend-axis-text" x="<?= $tickX ?>" y="<?= $svgHeight - $plotBottom + 22 ?>" text-anchor="middle"><?= sprintf('%02d', $day) ?> <?= e($monthShort) ?></text>
+                <?php endfor; ?>
+                <?php if (($trendDays % $xStride) !== 1): ?>
+                    <?php $lastX = $xForDay($trendDays); ?>
+                    <text class="trend-axis-text" x="<?= $lastX ?>" y="<?= $svgHeight - $plotBottom + 22 ?>" text-anchor="middle"><?= $trendDays ?> <?= e($monthShort) ?></text>
+                <?php endif; ?>
+                <text class="trend-axis-title" x="18" y="<?= $plotTop + ($plotHeight / 2) ?>" text-anchor="middle" transform="rotate(-90 18 <?= $plotTop + ($plotHeight / 2) ?>)">Total Pekerjaan</text>
+                <text class="trend-axis-title" x="<?= $plotLeft + ($plotWidth / 2) ?>" y="<?= $svgHeight - 8 ?>" text-anchor="middle">Tanggal</text>
+
+                <?php foreach ($trendSeries as $seriesIndex => $series): ?>
+                    <?php
+                    $seriesColor = $trendColors[$seriesIndex % count($trendColors)];
+                    $linePoints = [];
+                    foreach ($series['values'] as $pointIndex => $pointValue) {
+                        $linePoints[] = round($xForDay($pointIndex + 1), 2) . ',' . round($yForValue((int) $pointValue), 2);
+                    }
+                    ?>
+                    <polyline class="trend-line" points="<?= e(implode(' ', $linePoints)) ?>" style="--series-color:<?= e($seriesColor) ?>" />
+                <?php endforeach; ?>
+                <?php foreach ($trendSeries as $seriesIndex => $series): ?>
+                    <?php $seriesColor = $trendColors[$seriesIndex % count($trendColors)]; ?>
+                    <?php foreach ($series['values'] as $pointIndex => $pointValue): ?>
+                        <?php if ((int) $pointValue <= 0) continue; ?>
+                        <?php
+                        $day = $pointIndex + 1;
+                        $pointX = $xForDay($day);
+                        $pointY = $yForValue((int) $pointValue);
+                        $labelY = ($pointY - $plotTop < 20) ? $pointY + 19 : $pointY - 8;
+                        $labelWidth = max(20, strlen((string) $pointValue) * 8 + 6);
+                        ?>
+                        <circle class="trend-point" cx="<?= $pointX ?>" cy="<?= $pointY ?>" r="3.5" style="--series-color:<?= e($seriesColor) ?>" />
+                        <rect class="trend-value-bg" x="<?= $pointX - ($labelWidth / 2) ?>" y="<?= $labelY - 12 ?>" width="<?= $labelWidth ?>" height="16" rx="2" style="--series-color:<?= e($seriesColor) ?>" />
+                        <text class="trend-value-text" x="<?= $pointX ?>" y="<?= $labelY ?>" text-anchor="middle"><?= (int) $pointValue ?></text>
+                    <?php endforeach; ?>
+                <?php endforeach; ?>
+            </svg>
+        </div>
+        <div class="staff-trend-legend" aria-label="Legenda petugas">
+            <?php foreach ($trendSeries as $seriesIndex => $series): ?>
+                <?php $seriesColor = $trendColors[$seriesIndex % count($trendColors)]; ?>
+                <span class="staff-trend-legend-item"><i style="--series-color:<?= e($seriesColor) ?>"></i><?= e($series['name']) ?></span>
+            <?php endforeach; ?>
+        </div>
+    <?php endif; ?>
+</section>
 
 <?php if (!empty($stats['per_jenis'])): ?>
 <section class="card">

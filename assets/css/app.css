@@ -218,6 +218,20 @@ fieldset {
 .activity-bar-value { text-align: right; white-space: nowrap; font-size: 12px; }
 .activity-bar-value small { color: var(--muted); font-weight: 500; }
 .chart-empty { padding: 20px 0; margin: 0; text-align: center; }
+.staff-trend-card { overflow: hidden; }
+.staff-trend-scroll { overflow-x: auto; }
+.staff-trend-svg { display: block; width: 100%; min-width: 760px; height: auto; font-family: inherit; }
+.trend-grid-line { stroke: var(--border); stroke-width: 1; }
+.trend-x-tick { stroke: var(--muted); stroke-width: 1; }
+.trend-axis-text { fill: var(--text); font-size: 11px; }
+.trend-axis-title { fill: var(--text); font-size: 11px; font-weight: 700; }
+.trend-line { fill: none; stroke: var(--series-color); stroke-width: 2.2; stroke-linejoin: round; stroke-linecap: round; }
+.trend-point { fill: var(--card); stroke: var(--series-color); stroke-width: 2; }
+.trend-value-bg { fill: var(--series-color); }
+.trend-value-text { fill: #fff; font-size: 10px; font-weight: 700; }
+.staff-trend-legend { display: flex; justify-content: center; flex-wrap: wrap; gap: 8px 14px; margin: 8px 0 0; }
+.staff-trend-legend-item { display: inline-flex; align-items: center; gap: 5px; color: var(--text); font-size: 11px; }
+.staff-trend-legend-item i { width: 10px; height: 10px; flex: 0 0 10px; border-radius: 50%; background: var(--series-color); }
 .visually-hidden { position: absolute !important; width: 1px !important; height: 1px !important; padding: 0 !important; margin: -1px !important; overflow: hidden !important; clip: rect(0, 0, 0, 0) !important; white-space: nowrap !important; border: 0 !important; }
 
 .table-wrap { overflow-x: auto; }
@@ -297,6 +311,22 @@ fieldset {
 
 /* Detail kegiatan */
 .detail-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }
+.detail-overview-grid { align-items: start; }
+.detail-report-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-bottom: 18px; }
+.report-panel { min-width: 0; margin: 0; }
+.report-panel h2 { text-align: center; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
+.report-panel h3.report-subtitle { margin: 15px 0 7px; text-align: center; font-size: 13px; }
+.report-scroll { overflow-x: auto; }
+.report-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.report-table th, .report-table td { padding: 8px 6px; text-align: center; border-bottom: 1px solid var(--border); white-space: nowrap; }
+.report-table th { font-size: 11px; color: var(--muted); font-weight: 700; }
+.report-table tbody th { color: var(--text); text-align: left; }
+.report-summary-values { display: flex; gap: 22px; justify-content: center; flex-wrap: wrap; padding: 10px 4px 3px; }
+.report-summary-values > div { display: flex; gap: 7px; align-items: baseline; }
+.report-summary-values span { color: var(--muted); font-size: 12px; }
+.report-summary-values strong { font-size: 12px; }
+.error-kwh-row { justify-content: flex-start; padding: 3px 8px 8px; }
+.report-detail-list > div { grid-template-columns: minmax(125px, 42%) 1fr; }
 .detail-list { margin: 0; display: grid; grid-template-columns: 1fr; gap: 2px; }
 .detail-list > div { display: grid; grid-template-columns: 150px 1fr; gap: 8px; padding: 5px 0; border-bottom: 1px dashed var(--border); }
 .detail-list dt { color: var(--muted); font-size: 12px; }
@@ -309,6 +339,8 @@ fieldset {
 @media (max-width: 640px) {
     .field-row.three { grid-template-columns: repeat(2, 1fr); }
     .detail-list > div { grid-template-columns: 110px 1fr; }
+    .detail-report-grid { grid-template-columns: 1fr; }
+    .report-detail-list > div { grid-template-columns: 110px 1fr; }
 }
 .success-text { color: var(--success); }
 

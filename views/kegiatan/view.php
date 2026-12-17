@@ -6,49 +6,18 @@ $canEdit = Auth::can('kegiatan.update');
 $canDelete = Auth::can('kegiatan.delete');
 $k = $kegiatan;
 $pel = $k['pelanggan'] ?? null;
-$rows = [
-    'Jenis Kegiatan' => $k['kegiatan_jenis'] ?? '-',
-    'No BA' => $k['no_ba'] ?? '-',
-    'Data Sesudah Perubahan' => $k['data_sesudah'] ?? '-',
-    'Lokasi GPS' => $k['koordinat'] ?? '-',
-    'No Modem Baru' => $k['nomor_modem_baru'] ?? '-',
-    'Merk Modem Baru' => $k['merk_modem_baru'] ?? '-',
-    'Tipe Modem Baru' => $k['type_modem_baru'] ?? '-',
-    'Provider GSM Baru' => $k['provider_baru'] ?? '-',
-    'Nomor GSM Baru' => $k['gsm_baru'] ?? '-',
-    'Segel Lama' => $k['segel_lama'] ?? '-',
-    'Segel Baru' => $k['segel_baru'] ?? '-',
-    'Kondisi Box' => $k['kondisi_box'] ?? '-',
-    'Kondisi Meter' => $k['kondisi_meter'] ?? '-',
-    'Kondisi SR' => $k['kondisi_sr'] ?? '-',
-    'Shuntrip' => $k['shuntrip'] ?? '-',
-    'Pembatas' => $k['pembatas'] ?? '-',
-    'Merek Pembatas' => $k['merek_pembatas'] ?? '-',
-    'Arus Pembatas' => $k['arus_pembatas'] ?? '-',
-    'Ratio CT' => $k['ratio_ct'] ?? '-',
-    'Cosphi' => $k['cosphi'] ?? '-',
-    'Pemakaian' => $k['pemakaian'] ?? '-',
-    'Tegangan R / S / T' => trim(($k['tegangan_r'] ?? '-') . ' / ' . ($k['tegangan_s'] ?? '-') . ' / ' . ($k['tegangan_t'] ?? '-')),
-    'Arus R / S / T' => trim(($k['arus_r'] ?? '-') . ' / ' . ($k['arus_s'] ?? '-') . ' / ' . ($k['arus_t'] ?? '-')),
-    'WBP / LWBP 1 / LWBP 2' => trim(($k['wbp'] ?? '-') . ' / ' . ($k['lwbp1'] ?? '-') . ' / ' . ($k['lwbp2'] ?? '-')),
-    'Total / Kvarh' => trim(($k['total'] ?? '-') . ' / ' . ($k['kvarh'] ?? '-')),
-    'Error CT R / S / T' => trim(($k['error_ct_r'] ?? '-') . ' / ' . ($k['error_ct_s'] ?? '-') . ' / ' . ($k['error_ct_t'] ?? '-')),
-    'Error KWH' => $k['error_kwh'] ?? '-',
-    'Pintu Luar Atas' => $k['pintu_luar_atas'] ?? '-',
-    'Pintu Luar Bawah' => $k['pintu_luar_bawah'] ?? '-',
-    'Terminal KWH' => $k['terminal_kwh'] ?? '-',
-    'Modem' => $k['modem'] ?? '-',
-    'Peruntukan' => $k['peruntukan'] ?? '-',
-    'Telepon Pelanggan' => $k['telepon_pelanggan'] ?? '-',
-    'Kesimpulan' => $k['kesimpulan'] ?? '-',
-    'Petugas' => $k['petugas'] ?? '-',
-];
 $fotoAda = [];
 foreach ($fotoFields as $col => $label) {
     if (!empty($k[$col])) {
         $fotoAda[$col] = $label;
     }
 }
+$show = static function ($value, string $unit = ''): string {
+    if ($value === null || $value === '') {
+        return '-';
+    }
+    return e((string) $value . ($unit !== '' ? ' ' . $unit : ''));
+};
 ?>
 <div class="page-head">
     <div>
@@ -71,7 +40,7 @@ foreach ($fotoFields as $col => $label) {
     </div>
 </div>
 
-<div class="detail-grid">
+<div class="detail-grid detail-overview-grid">
     <section class="card">
         <h2>Data Pelanggan (snapshot)</h2>
         <dl class="detail-list">
@@ -79,9 +48,9 @@ foreach ($fotoFields as $col => $label) {
             <div><dt>Nama</dt><dd><?= e($k['nama']) ?></dd></div>
             <div><dt>Alamat</dt><dd><?= e($k['alamat'] ?? '-') ?></dd></div>
             <div><dt>Tarif/Daya</dt><dd><?= e($k['tarif_daya'] ?? '-') ?></dd></div>
-            <div><dt>No Meter</dt><dd><?= e($k['nomor_meter'] ?? '-') ?></dd></div>
+            <div><dt>No Meter</dt><dd class="mono"><?= e($k['nomor_meter'] ?? '-') ?></dd></div>
             <div><dt>Merk / Tipe Meter</dt><dd><?= e(trim(($k['merk_meter'] ?? '') . ' ' . ($k['type_meter'] ?? '')) ?: '-') ?></dd></div>
-            <div><dt>No Modem</dt><dd><?= e($k['nomor_modem'] ?? '-') ?></dd></div>
+            <div><dt>No Modem</dt><dd class="mono"><?= e($k['nomor_modem'] ?? '-') ?></dd></div>
             <div><dt>Merk / Tipe Modem</dt><dd><?= e(trim(($k['merk_modem'] ?? '') . ' ' . ($k['type_modem'] ?? '')) ?: '-') ?></dd></div>
             <div><dt>No GSM / Provider</dt><dd><?= e(($k['gsm'] ?? '-') . ' / ' . ($k['provider'] ?? '-')) ?></dd></div>
             <div><dt>Data Box</dt><dd><?= e($k['data_box'] ?? '-') ?></dd></div>
@@ -100,12 +69,95 @@ foreach ($fotoFields as $col => $label) {
     <section class="card">
         <h2>Data Kegiatan</h2>
         <dl class="detail-list">
-            <?php foreach ($rows as $label => $value): ?>
-                <div>
-                    <dt><?= e($label) ?></dt>
-                    <dd><?= e($value !== null && $value !== '' ? $value : '-') ?></dd>
-                </div>
-            <?php endforeach; ?>
+            <div><dt>Jenis Kegiatan</dt><dd><?= e($k['kegiatan_jenis'] ?? '-') ?></dd></div>
+            <div><dt>No BA</dt><dd><?= e($k['no_ba'] ?? '-') ?></dd></div>
+            <div><dt>Data Sesudah Perubahan</dt><dd><?= e($k['data_sesudah'] ?? '-') ?></dd></div>
+            <div><dt>Lokasi GPS</dt><dd><?= e($k['koordinat'] ?? '-') ?></dd></div>
+            <div><dt>Kondisi Box</dt><dd><?= e($k['kondisi_box'] ?? '-') ?></dd></div>
+            <div><dt>Kondisi Meter</dt><dd><?= e($k['kondisi_meter'] ?? '-') ?></dd></div>
+            <div><dt>Kondisi SR</dt><dd><?= e($k['kondisi_sr'] ?? '-') ?></dd></div>
+            <div><dt>Shuntrip</dt><dd><?= e($k['shuntrip'] ?? '-') ?></dd></div>
+            <div><dt>Pembatas</dt><dd><?= e($k['pembatas'] ?? '-') ?></dd></div>
+            <div><dt>Merek Pembatas</dt><dd><?= e($k['merek_pembatas'] ?? '-') ?></dd></div>
+            <div><dt>Arus Pembatas</dt><dd><?= e($k['arus_pembatas'] ?? '-') ?></dd></div>
+            <div><dt>Ratio CT</dt><dd><?= e($k['ratio_ct'] ?? '-') ?></dd></div>
+            <div><dt>Cosphi</dt><dd><?= e($k['cosphi'] ?? '-') ?></dd></div>
+            <div><dt>Pemakaian</dt><dd><?= e($k['pemakaian'] ?? '-') ?></dd></div>
+        </dl>
+    </section>
+</div>
+
+<div class="detail-report-grid">
+    <section class="card report-panel">
+        <h2>Stand KWH Meter</h2>
+        <div class="report-scroll">
+            <table class="report-table meter-readings">
+                <thead><tr><th>Stand</th><th>WBP</th><th>LWBP 1</th><th>LWBP 2</th></tr></thead>
+                <tbody><tr>
+                    <th>Nilai</th>
+                    <td><?= $show($k['wbp'] ?? null, 'Kwh') ?></td>
+                    <td><?= $show($k['lwbp1'] ?? null, 'Kwh') ?></td>
+                    <td><?= $show($k['lwbp2'] ?? null, 'Kwh') ?></td>
+                </tr></tbody>
+            </table>
+        </div>
+        <div class="report-summary-values">
+            <div><span>Total</span><strong><?= $show($k['total'] ?? null, 'Kwh') ?></strong></div>
+            <div><span>Kvarh</span><strong><?= $show($k['kvarh'] ?? null, 'Kvarh') ?></strong></div>
+        </div>
+        <h3 class="report-subtitle">Pengukuran Error</h3>
+        <div class="report-summary-values error-kwh-row">
+            <div><span>Error KWH</span><strong><?= $show($k['error_kwh'] ?? null) ?></strong></div>
+        </div>
+        <div class="report-scroll">
+            <table class="report-table error-ct-table">
+                <thead><tr><th>Error CT</th><th>R</th><th>S</th><th>T</th></tr></thead>
+                <tbody><tr>
+                    <th>Nilai</th>
+                    <td><?= $show($k['error_ct_r'] ?? null, 'V') ?></td>
+                    <td><?= $show($k['error_ct_s'] ?? null, 'V') ?></td>
+                    <td><?= $show($k['error_ct_t'] ?? null, 'V') ?></td>
+                </tr></tbody>
+            </table>
+        </div>
+    </section>
+
+    <section class="card report-panel">
+        <h2>Hasil Pengukuran</h2>
+        <div class="report-scroll">
+            <table class="report-table voltage-readings">
+                <thead><tr><th>Input Tegangan</th><th>R</th><th>S</th><th>T</th></tr></thead>
+                <tbody>
+                <tr><th>Tegangan</th><td><?= $show($k['tegangan_r'] ?? null, 'V') ?></td><td><?= $show($k['tegangan_s'] ?? null, 'V') ?></td><td><?= $show($k['tegangan_t'] ?? null, 'V') ?></td></tr>
+                <tr><th>Arus</th><td><?= $show($k['arus_r'] ?? null, 'A') ?></td><td><?= $show($k['arus_s'] ?? null, 'A') ?></td><td><?= $show($k['arus_t'] ?? null, 'A') ?></td></tr>
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <section class="card report-panel">
+        <h2>Nomor Segel</h2>
+        <dl class="detail-list report-detail-list">
+            <div><dt>Pintu Luar Atas</dt><dd><?= e($k['pintu_luar_atas'] ?? '-') ?></dd></div>
+            <div><dt>Pintu Luar Bawah</dt><dd><?= e($k['pintu_luar_bawah'] ?? '-') ?></dd></div>
+            <div><dt>Terminal KWH</dt><dd><?= e($k['terminal_kwh'] ?? '-') ?></dd></div>
+            <div><dt>Modem</dt><dd><?= e($k['modem'] ?? '-') ?></dd></div>
+            <div><dt>Segel Lama</dt><dd><?= e($k['segel_lama'] ?? '-') ?></dd></div>
+            <div><dt>Segel Baru</dt><dd><?= e($k['segel_baru'] ?? '-') ?></dd></div>
+        </dl>
+    </section>
+
+    <section class="card report-panel">
+        <h2>Rincian</h2>
+        <dl class="detail-list report-detail-list">
+            <div><dt>Peruntukan</dt><dd><?= e($k['peruntukan'] ?? '-') ?></dd></div>
+            <div><dt>Kesimpulan</dt><dd><?= e($k['kesimpulan'] ?? '-') ?></dd></div>
+            <div><dt>Dibuat</dt><dd><?= e(format_tanggal($k['created_at'])) ?></dd></div>
+            <div><dt>Petugas</dt><dd><?= e($k['petugas'] ?? '-') ?></dd></div>
+            <div><dt>Telepon Pelanggan</dt><dd><?= e($k['telepon_pelanggan'] ?? '-') ?></dd></div>
+            <div><dt>Modem Baru</dt><dd><?= e($k['nomor_modem_baru'] ?? '-') ?></dd></div>
+            <div><dt>Merk / Tipe Modem Baru</dt><dd><?= e(trim(($k['merk_modem_baru'] ?? '') . ' / ' . ($k['type_modem_baru'] ?? '')) ?: '-') ?></dd></div>
+            <div><dt>GSM / Provider Baru</dt><dd><?= e(trim(($k['gsm_baru'] ?? '') . ' / ' . ($k['provider_baru'] ?? '')) ?: '-') ?></dd></div>
         </dl>
     </section>
 </div>
