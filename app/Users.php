@@ -11,6 +11,15 @@ class Users
 {
     public const PER_PAGE = 25;
 
+    public const SORTABLE = [
+        'name' => 'u.name',
+        'email' => 'u.email',
+        'role' => 'r.nama',
+        'instansi' => 'instansi_nama',
+        'status' => 'u.aktif',
+        'last_login_at' => 'u.last_login_at',
+    ];
+
     /**
      * Daftar user dengan filter & paginasi.
      *
@@ -18,7 +27,7 @@ class Users
      * @param array $filters q, role, instansi (id)
      * @return array{rows: array, total: int, page: int, pages: int, per_page: int}
      */
-    public static function paginate(array $actor, array $filters = [], int $page = 1, int $perPage = self::PER_PAGE): array
+    public static function paginate(array $actor, array $filters = [], int $page = 1, int $perPage = self::PER_PAGE, array $sort = []): array
     {
         $db = Database::instance();
         $where = ['1 = 1'];
@@ -68,6 +77,8 @@ class Users
         $page = min(max(1, $page), $pages);
         $offset = ($page - 1) * $perPage;
 
+        $orderExpr = self::SORTABLE[$sort['key'] ?? ''] ?? 'u.name';
+        $orderDir = (($sort['dir'] ?? 'asc') === 'desc') ? 'DESC' : 'ASC';
         $rows = $db->query(
             "SELECT u.id, u.name, u.email, u.aktif, u.last_login_at, u.created_at,
                     r.kode AS role, r.nama AS role_nama,
@@ -76,7 +87,7 @@ class Users
                       WHERE ui.user_id = u.id) AS instansi_nama,
                     (SELECT COUNT(*) FROM user_instansi ui3 WHERE ui3.user_id = u.id) AS instansi_count
              $from WHERE $whereSql
-             ORDER BY u.name ASC, u.id ASC
+             ORDER BY $orderExpr $orderDir, u.id $orderDir
              LIMIT " . (int) $perPage . ' OFFSET ' . (int) $offset,
             $params
         );

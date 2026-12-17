@@ -2,6 +2,106 @@
 (function () {
     'use strict';
 
+    /* ------------------------------------------------------------------
+     * Toggle tema gelap/terang.
+     * Tema aktif: atribut data-theme pada <html> (di-set inline di <head>
+     * sebelum CSS dimuat). Pilihan disimpan di localStorage 'lisna-theme'.
+     * ------------------------------------------------------------------ */
+    function currentTheme() {
+        return document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
+    }
+    function paintThemeToggle() {
+        var btn = document.getElementById('theme-toggle');
+        if (!btn) return;
+        var isLight = currentTheme() === 'light';
+        var icon = btn.querySelector('.theme-icon');
+        var label = btn.querySelector('.theme-label');
+        // Tombol menampilkan aksi: saat gelap → tawarkan "Terang", sebaliknya.
+        if (icon) icon.textContent = isLight ? '🌙' : '☀️';
+        if (label) label.textContent = isLight ? 'Gelap' : 'Terang';
+        btn.setAttribute('aria-pressed', isLight ? 'true' : 'false');
+    }
+    function setTheme(theme) {
+        document.documentElement.setAttribute('data-theme', theme);
+        try { localStorage.setItem('lisna-theme', theme); } catch (e) {}
+        paintThemeToggle();
+    }
+    paintThemeToggle();
+    document.addEventListener('click', function (ev) {
+        var btn = ev.target && ev.target.closest ? ev.target.closest('#theme-toggle') : null;
+        if (!btn) return;
+        setTheme(currentTheme() === 'light' ? 'dark' : 'light');
+    });
+
+
+    /* ------------------------------------------------------------------
+     * Sort kolom tabel: aktif untuk seluruh tabel web tanpa perlu reload.
+     * Daftar paginasi utama (Pelanggan) memakai link sort server-side sendiri.
+     * ------------------------------------------------------------------ */
+    var tableSortState = new WeakMap();
+    function cellValue(row, index) {
+        var cell = row.cells[index];
+        return cell ? cell.textContent.trim().replace(/\s+/g, ' ') : '';
+    }
+    function parseSortValue(value) {
+        // Tanggal tampilan dd/mm/yyyy [hh:mm] atau ISO yyyy-mm-dd.
+        var dmy = value.match(/^(\d{1,2})[\/-](\d{1,2})[\/-](\d{4})(?:\s+(\d{1,2}):(\d{2}))?$/);
+        if (dmy) return { type: 'date', value: new Date(+dmy[3], +dmy[2] - 1, +dmy[1], +(dmy[4] || 0), +(dmy[5] || 0)).getTime() };
+        var iso = value.match(/^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2})(?::(\d{2}))?)?/);
+        if (iso) return { type: 'date', value: new Date(+iso[1], +iso[2] - 1, +iso[3], +(iso[4] || 0), +(iso[5] || 0), +(iso[6] || 0)).getTime() };
+        var normalized = value.replace(/\./g, '').replace(',', '.').replace(/[^\d+\-.]/g, '');
+        if (normalized && /^[-+]?\d+(?:\.\d+)?$/.test(normalized)) return { type: 'number', value: Number(normalized) };
+        return { type: 'text', value: value };
+    }
+    document.querySelectorAll('.table thead').forEach(function (thead) {
+        var table = thead.closest('table');
+        if (!table || !table.tBodies.length || !thead.rows.length) return;
+        Array.prototype.forEach.call(thead.rows[0].cells, function (th, index) {
+            // Header dengan anchor sudah mengirim parameter sort server-side; kolom aksi tidak diurutkan.
+            if (th.querySelector('a') || th.classList.contains('actions-col') || th.hasAttribute('data-no-sort')) return;
+            th.classList.add('sortable');
+            var label = th.textContent.trim();
+            var button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'table-sort-trigger';
+            button.setAttribute('aria-label', 'Urutkan berdasarkan ' + label);
+            button.innerHTML = '<span></span><span class="sort-arrow" aria-hidden="true">↕</span>';
+            button.querySelector('span').textContent = label;
+            th.textContent = '';
+            th.appendChild(button);
+            th.addEventListener('click', function (ev) {
+                if (ev.target.closest('button') !== button) return;
+                var previous = tableSortState.get(table);
+                var direction = previous && previous.index === index && previous.direction === 1 ? -1 : 1;
+                tableSortState.set(table, { index: index, direction: direction });
+                Array.prototype.forEach.call(thead.rows[0].cells, function (other) {
+                    other.removeAttribute('aria-sort');
+                    var arrow = other.querySelector('.sort-arrow');
+                    if (arrow) arrow.textContent = '↕';
+                    other.classList.remove('sorted');
+                });
+                th.setAttribute('aria-sort', direction === 1 ? 'ascending' : 'descending');
+                th.classList.add('sorted');
+                button.querySelector('.sort-arrow').textContent = direction === 1 ? '▲' : '▼';
+                Array.prototype.forEach.call(table.tBodies, function (tbody) {
+                    var rows = Array.prototype.slice.call(tbody.rows);
+                    rows.sort(function (a, b) {
+                        var av = parseSortValue(cellValue(a, index));
+                        var bv = parseSortValue(cellValue(b, index));
+                        var cmp;
+                        if (av.type === 'number' && bv.type === 'number' || av.type === 'date' && bv.type === 'date') {
+                            cmp = av.value - bv.value;
+                        } else {
+                            cmp = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' }).compare(String(av.value), String(bv.value));
+                        }
+                        return direction * cmp;
+                    });
+                    rows.forEach(function (row) { tbody.appendChild(row); });
+                });
+            });
+        });
+    });
+
     // Konfirmasi aksi hapus
     document.addEventListener('submit', function (ev) {
         var form = ev.target;
@@ -85,7 +185,18 @@
             .then(function (r) {
                 if (r.ok && r.body && r.body.success) {
                     fillPelanggan(r.body.data);
-                    setStatus('Pelanggan ditemukan: ' + (r.body.data.nama || id), 'success-text');
+                    // Server selalu mengembalikan data TERBARU untuk id_pelanggan
+                    // tsb (created_at terbaru); tampilkan tanggalnya agar jelas.
+                    var msg = 'Pelanggan ditemukan: ' + (r.body.data.nama || id);
+                    if (r.body.data.created_at) {
+                        var d = new Date(String(r.body.data.created_at).replace(' ', 'T'));
+                        if (!isNaN(d.getTime())) {
+                            var pad = function (n) { return (n < 10 ? '0' : '') + n; };
+                            msg += ' (data terbaru: ' + pad(d.getDate()) + '/' + pad(d.getMonth() + 1) + '/' + d.getFullYear()
+                                + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()) + ')';
+                        }
+                    }
+                    setStatus(msg, 'success-text');
                     // singkirkan pesan error pada field ID pelanggan
                     if (inpIdPel.closest('.field')) {
                         inpIdPel.closest('.field').classList.remove('has-error');

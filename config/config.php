@@ -27,10 +27,15 @@ $config = [
         'dir'       => dirname(__DIR__) . '/uploads',
         'max_size'  => 5 * 1024 * 1024,
         'allowed'   => ['jpg', 'jpeg', 'png'],
+        // Foto otomatis dikompresi saat disimpan (lihat Upload::store):
+        // sisi terpanjang maks 1024px, JPEG quality 30%, metadata EXIF dihapus.
+        'max_dimension' => 1024,
+        'quality'       => 30,
     ],
     'session' => [
         'name'     => 'lisna_session',
-        'lifetime' => 8 * 3600,
+        // Sesi idle dan masa berlaku cookie bergulir: 90 hari (3 bulan).
+        'lifetime' => 90 * 24 * 3600,
     ],
     'api' => [
         'token_ttl_days' => 30,

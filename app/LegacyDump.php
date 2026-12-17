@@ -30,6 +30,22 @@ class LegacyDump
      */
     public static function parse(string $path): array
     {
+        $scan = self::scan($path);
+        $inserts = [];
+        foreach (self::readBlocks($path) as $block) {
+            $inserts[] = $block;
+        }
+        return ['tables' => $scan['tables'], 'inserts' => $inserts];
+    }
+
+    /**
+     * Pindai dump TANPA memuat nilai baris: hanya skema tabel + metadata blok INSERT.
+     * Ringan dan aman untuk dump sangat besar (tidak menyimpan data baris di memori).
+     *
+     * @return array{tables: array<string,array<string,string[]>>, blocks: array<int,array{db:?string,table:string,columns:?string[]}>}
+     */
+    public static function scan(string $path): array
+    {
         if (!is_file($path) || !is_readable($path)) {
             throw new RuntimeException('File dump tidak ditemukan: ' . $path);
         }
@@ -38,96 +54,204 @@ class LegacyDump
             throw new RuntimeException('File dump tidak dapat dibuka: ' . $path);
         }
 
-        $out = ['tables' => [], 'inserts' => []];
+        $tables = [];
+        $blocks = [];
         $currentDb = null;
-        $pending = null;   // ['db','table','columns','buf','rows'] — bagian INSERT yang sedang dikumpulkan
-        $lineNo = 0;
 
-        $finish = static function () use (&$pending, &$out): void {
-            if ($pending === null) {
-                return;
-            }
-            $buf = $pending['buf'];
-            // buang akhiran ';' dan spasi
-            $buf = rtrim($buf);
-            if ($buf !== '' && substr($buf, -1) === ';') {
-                $buf = rtrim(substr($buf, 0, -1));
-            }
-            if ($buf !== '') {
-                $rows = self::parseValues($buf);
-                if ($rows) {
-                    $out['inserts'][] = [
-                        'db'      => $pending['db'],
-                        'table'   => $pending['table'],
-                        'columns' => $pending['columns'],
-                        'rows'    => $rows,
-                    ];
+        try {
+            while (($line = fgets($fh)) !== false) {
+                $t = trim($line);
+                if ($t === '' || strpos($t, '--') === 0) {
+                    continue;
                 }
-            }
-            $pending = null;
-        };
-
-        while (($line = fgets($fh)) !== false) {
-            $lineNo++;
-            $t = trim($line);
-            if ($pending !== null) {
-                $pending['buf'] .= "\n" . $line;
-                // akhir statement: baris (di luar kutip) berakhir dengan ';'
-                if (self::lineEndsStatement($pending['buf'])) {
-                    $finish();
+                if (preg_match('/^USE\s+`([^`]+)`\s*;/i', $t, $m)) {
+                    $currentDb = $m[1];
+                    continue;
                 }
-                continue;
-            }
-            if ($t === '' || strpos($t, '--') === 0) {
-                continue;
-            }
-            if (preg_match('/^USE\s+`([^`]+)`\s*;/i', $t, $m)) {
-                $currentDb = $m[1];
-                continue;
-            }
-            if (preg_match('/^CREATE TABLE\s+(?:IF NOT EXISTS\s+)?`([^`]+)`/i', $t, $m)) {
-                $table = $m[1];
-                $cols = [];
-                while (($l2 = fgets($fh)) !== false) {
-                    $lineNo++;
-                    $t2 = ltrim((string) $l2);
-                    if ($t2 !== '' && $t2[0] === ')') {
-                        break;
-                    }
-                    if ($t2 !== '' && $t2[0] === '`') {
-                        $end = strpos($t2, '`', 1);
-                        if ($end !== false) {
-                            $cols[] = substr($t2, 1, $end - 1);
+                if (preg_match('/^CREATE TABLE\s+(?:IF NOT EXISTS\s+)?`([^`]+)`/i', $t, $m)) {
+                    $table = $m[1];
+                    $cols = [];
+                    while (($l2 = fgets($fh)) !== false) {
+                        $t2 = ltrim((string) $l2);
+                        if ($t2 !== '' && $t2[0] === ')') {
+                            break;
+                        }
+                        if ($t2 !== '' && $t2[0] === '`') {
+                            $end = strpos($t2, '`', 1);
+                            if ($end !== false) {
+                                $cols[] = substr($t2, 1, $end - 1);
+                            }
                         }
                     }
+                    $tables[(string) $currentDb][$table] = $cols;
+                    continue;
                 }
-                $out['tables'][(string) $currentDb][$table] = $cols;
-                continue;
+                if (preg_match('/^INSERT INTO\s+`([^`]+)`\s*(?:\(([^)]*)\))?\s*VALUES\s*(.*)$/is', $t, $m)) {
+                    $blocks[] = [
+                        'db'      => $currentDb,
+                        'table'   => $m[1],
+                        'columns' => self::parseColumnList($m[2] ?? null),
+                    ];
+                    // lewati badan statement sampai ';' tanpa menyimpan isinya
+                    if (!self::lineEndsStatement((string) $m[3])) {
+                        while (($l2 = fgets($fh)) !== false) {
+                            if (self::lineEndsStatement((string) $l2)) {
+                                break;
+                            }
+                        }
+                    }
+                    continue;
+                }
             }
-            if (preg_match('/^INSERT INTO\s+`([^`]+)`\s*(?:\(([^)]*)\))?\s*VALUES\s*(.*)$/is', $t, $m)) {
-                $table = $m[1];
-                $colList = null;
-                if (isset($m[2]) && trim((string) $m[2]) !== '') {
-                    $colList = array_map(static function (string $c): string {
-                        return trim(trim($c), '` ');
-                    }, explode(',', (string) $m[2]));
-                }
-                $pending = [
-                    'db'      => $currentDb,
-                    'table'   => $table,
-                    'columns' => $colList,
-                    'buf'     => (string) $m[3],
-                ];
-                if (self::lineEndsStatement($pending['buf'])) {
-                    $finish();
-                }
-                continue;
-            }
+        } finally {
+            fclose($fh);
         }
-        fclose($fh);
-        $finish();
 
-        return $out;
+        return ['tables' => $tables, 'blocks' => $blocks];
+    }
+
+    /**
+     * Alirkan blok INSERT satu per satu (generator). Baris tiap blok dibuang
+     * setelah dikonsumsi pemanggil, sehingga memori tetap kecil walau dump
+     * sangat besar. Gunakan ini untuk migrasi (lihat tools/migrate_legacy.php).
+     *
+     * @param string[]|null $onlyTables batasi tabel (null = semua tabel)
+     * @return Generator<int,array{db:?string,table:string,columns:?string[],rows:array<int,array<int,?string>>}>
+     */
+    public static function streamInserts(string $path, ?array $onlyTables = null): Generator
+    {
+        yield from self::readBlocks($path, $onlyTables);
+    }
+
+    /**
+     * Generator blok INSERT: baca file baris per baris, parse satu statement
+     * INSERT penuh, yield hasilnya, lalu buang. Tabel di luar $onlyTables
+     * dilewati tanpa parsing nilainya.
+     */
+    private static function readBlocks(string $path, ?array $onlyTables = null): Generator
+    {
+        if (!is_file($path) || !is_readable($path)) {
+            throw new RuntimeException('File dump tidak ditemukan: ' . $path);
+        }
+        $fh = fopen($path, 'rb');
+        if (!$fh) {
+            throw new RuntimeException('File dump tidak dapat dibuka: ' . $path);
+        }
+
+        $currentDb = null;
+        $pending = null; // ['db','table','columns','head','lines']
+
+        try {
+            while (($line = fgets($fh)) !== false) {
+                if ($pending !== null) {
+                    $pending['lines'][] = $line;
+                    if (self::lineEndsStatement((string) $line)) {
+                        $block = self::finishPending($pending);
+                        $pending = null;
+                        if ($block !== null) {
+                            yield $block;
+                        }
+                    }
+                    continue;
+                }
+                $t = trim($line);
+                if ($t === '' || strpos($t, '--') === 0) {
+                    continue;
+                }
+                if (preg_match('/^USE\s+`([^`]+)`\s*;/i', $t, $m)) {
+                    $currentDb = $m[1];
+                    continue;
+                }
+                if (preg_match('/^CREATE TABLE\s+(?:IF NOT EXISTS\s+)?`([^`]+)`/i', $t, $m)) {
+                    // lewati badan CREATE TABLE (skema diambil lewat scan())
+                    while (($l2 = fgets($fh)) !== false) {
+                        $t2 = ltrim((string) $l2);
+                        if ($t2 !== '' && $t2[0] === ')') {
+                            break;
+                        }
+                    }
+                    continue;
+                }
+                if (preg_match('/^INSERT INTO\s+`([^`]+)`\s*(?:\(([^)]*)\))?\s*VALUES\s*(.*)$/is', $t, $m)) {
+                    $table = $m[1];
+                    $want = ($onlyTables === null || in_array($table, $onlyTables, true));
+                    if (!$want) {
+                        // lewati badan statement tanpa parsing nilai
+                        if (!self::lineEndsStatement((string) $m[3])) {
+                            while (($l2 = fgets($fh)) !== false) {
+                                if (self::lineEndsStatement((string) $l2)) {
+                                    break;
+                                }
+                            }
+                        }
+                        continue;
+                    }
+                    $pending = [
+                        'db'      => $currentDb,
+                        'table'   => $table,
+                        'columns' => self::parseColumnList($m[2] ?? null),
+                        'head'    => (string) $m[3],
+                        'lines'   => [],
+                    ];
+                    if (self::lineEndsStatement($pending['head'])) {
+                        $block = self::finishPending($pending);
+                        $pending = null;
+                        if ($block !== null) {
+                            yield $block;
+                        }
+                    }
+                    continue;
+                }
+            }
+            // statement terakhir tanpa ';' di akhir file
+            if ($pending !== null) {
+                $block = self::finishPending($pending);
+                if ($block !== null) {
+                    yield $block;
+                }
+            }
+        } finally {
+            fclose($fh);
+        }
+    }
+
+    /**
+     * Selesaikan satu statement INSERT yang terkumpul: gabung baris, buang ';'
+     * akhir, parse VALUES. Mengembalikan blok atau null bila kosong.
+     */
+    private static function finishPending(array $pending): ?array
+    {
+        $buf = implode("\n", array_merge([$pending['head']], $pending['lines']));
+        $buf = rtrim($buf);
+        if ($buf !== '' && substr($buf, -1) === ';') {
+            $buf = rtrim(substr($buf, 0, -1));
+        }
+        if ($buf === '') {
+            return null;
+        }
+        $rows = self::parseValues($buf);
+        if (!$rows) {
+            return null;
+        }
+        return [
+            'db'      => $pending['db'],
+            'table'   => $pending['table'],
+            'columns' => $pending['columns'],
+            'rows'    => $rows,
+        ];
+    }
+
+    /**
+     * Ubah daftar kolom pada header INSERT (`a`,`b`,...) menjadi array nama kolom.
+     */
+    private static function parseColumnList(?string $raw): ?array
+    {
+        if ($raw === null || trim($raw) === '') {
+            return null;
+        }
+        return array_map(static function (string $c): string {
+            return trim(trim($c), '` ');
+        }, explode(',', $raw));
     }
 
     /**
@@ -188,25 +312,36 @@ class LegacyDump
                     $c = $text[$i];
                     if ($c === "'") {
                         $i++;
+                        // Ambil string sekaligus per potongan (substr) — jauh lebih
+                        // hemat memori/waktu dibanding append per karakter.
                         $buf = '';
                         while ($i < $len) {
-                            $ch = $text[$i];
-                            if ($ch === '\\' && $i + 1 < $len) {
-                                $buf .= $text[$i + 1];
-                                $i += 2;
-                                continue;
-                            }
-                            if ($ch === "'") {
-                                if ($i + 1 < $len && $text[$i + 1] === "'") {
-                                    $buf .= "'";
-                                    $i += 2;
-                                    continue;
-                                }
-                                $i++;
+                            $nextQuote = strpos($text, "'", $i);
+                            if ($nextQuote === false) {
+                                $buf .= substr($text, $i);
+                                $i = $len;
                                 break;
                             }
-                            $buf .= $ch;
-                            $i++;
+                            $nextSlash = strpos($text, '\\', $i);
+                            if ($nextSlash !== false && $nextSlash < $nextQuote) {
+                                $buf .= substr($text, $i, $nextSlash - $i);
+                                if ($nextSlash + 1 < $len) {
+                                    $buf .= $text[$nextSlash + 1];
+                                    $i = $nextSlash + 2;
+                                } else {
+                                    $buf .= '\\';
+                                    $i = $len;
+                                }
+                                continue;
+                            }
+                            $buf .= substr($text, $i, $nextQuote - $i);
+                            if ($nextQuote + 1 < $len && $text[$nextQuote + 1] === "'") {
+                                $buf .= "'";
+                                $i = $nextQuote + 2;
+                                continue;
+                            }
+                            $i = $nextQuote + 1;
+                            break;
                         }
                         $field = $buf;
                     } else {

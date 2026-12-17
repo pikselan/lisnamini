@@ -43,13 +43,15 @@ class PelangganController
     {
         $q = trim((string) ($_GET['q'] ?? ''));
         $page = max(1, (int) ($_GET['page'] ?? 1));
-        $result = Pelanggan::paginate($instansi, $q, $page);
+        $sort = sort_state(Pelanggan::SORTABLE, 'created_at', 'desc');
+        $result = Pelanggan::paginate($instansi, $q, $page, Pelanggan::PER_PAGE, $sort);
 
         View::render('pelanggan/index', [
             'title'    => 'Data Pelanggan',
             'instansi' => $instansi,
             'q'        => $q,
             'result'   => $result,
+            'sort'     => $sort,
         ]);
     }
 
@@ -128,9 +130,9 @@ class PelangganController
         if ($q !== '' && $idPel === '') {
             $like = '%' . $q . '%';
             $rows = $db->query(
-                "SELECT id, id_pelanggan, nama, alamat, tarif_daya, nomor_meter, nomor_modem, gsm, berkas, kode_box, nomor_map
+                "SELECT id, id_pelanggan, nama, alamat, tarif_daya, nomor_meter, nomor_modem, gsm, berkas, kode_box, nomor_map, created_at
                  FROM `$t` WHERE deleted_at IS NULL AND (id_pelanggan LIKE ? OR nama LIKE ?)
-                 ORDER BY nama ASC LIMIT 15",
+                 ORDER BY created_at DESC, id DESC LIMIT 15",
                 [$like, $like]
             );
             echo json_encode(['success' => true, 'data' => $rows]);

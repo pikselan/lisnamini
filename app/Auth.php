@@ -20,11 +20,14 @@ class Auth
             return;
         }
         $cfg = config('session');
+        $life = max(300, (int) ($cfg['lifetime'] ?? (90 * 24 * 3600)));
         $secure = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
             || ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https';
         session_name($cfg['name'] ?? 'lisna_session');
+        // Sinkronkan umur cookie browser dengan retensi session server-side.
+        ini_set('session.gc_maxlifetime', (string) $life);
         session_set_cookie_params([
-            'lifetime' => 0,
+            'lifetime' => $life,
             'path'     => '/',
             'httponly' => true,
             'samesite' => 'Lax',
@@ -33,12 +36,23 @@ class Auth
         ini_set('session.use_strict_mode', '1');
         session_start();
 
-        // Idle timeout
-        $life = (int) ($cfg['lifetime'] ?? 28800);
+        // Idle timeout: sesi berakhir setelah 90 hari tidak aktif.
         if (isset($_SESSION['_last_activity']) && (time() - (int) $_SESSION['_last_activity']) > $life) {
             self::logout();
             session_start();
-            flash('warning', 'Sesi berakhir karena tidak ada aktivitas. Silakan masuk kembali.');
+            flash('warning', 'Sesi berakhir karena tidak ada aktivitas selama 3 bulan. Silakan masuk kembali.');
+        }
+
+        // Perpanjang cookie secara rolling: saat pengguna aktif, masa berlaku
+        // cookie selalu 90 hari dari request terakhir (bukan hanya dari login awal).
+        if (ini_get('session.use_cookies')) {
+            setcookie(session_name(), session_id(), [
+                'expires' => time() + $life,
+                'path' => '/',
+                'secure' => $secure,
+                'httponly' => true,
+                'samesite' => 'Lax',
+            ]);
         }
         $_SESSION['_last_activity'] = time();
     }

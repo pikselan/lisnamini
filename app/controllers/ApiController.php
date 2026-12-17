@@ -227,10 +227,12 @@ class ApiController
         $page = min($page, $pages);
         $offset = ($page - 1) * $perPage;
 
-        $orderCol = $since !== '' ? 'updated_at' : 'nama';
-        $orderDir = $since !== '' ? 'ASC' : 'ASC';
+        // Default: terbaru dulu (created_at DESC). Mode sinkronisasi (since):
+        // urut updated_at ASC agar klien dapat menarik perubahan secara bertahap.
+        $orderCol = $since !== '' ? 'updated_at' : 'created_at';
+        $orderDir = $since !== '' ? 'ASC' : 'DESC';
         $rows = $db->query(
-            "SELECT * FROM `$t` WHERE $whereSql ORDER BY `$orderCol` $orderDir, id ASC LIMIT " . (int) $perPage . ' OFFSET ' . (int) $offset,
+            "SELECT * FROM `$t` WHERE $whereSql ORDER BY `$orderCol` $orderDir, id $orderDir LIMIT " . (int) $perPage . ' OFFSET ' . (int) $offset,
             $params
         );
         $rows = array_map([Api::class, 'decoratePelanggan'], $rows);
@@ -579,7 +581,7 @@ class ApiController
 
         $terbaru = $db->query(
             "SELECT id, id_pelanggan, nama, kegiatan_jenis, petugas, created_at
-             FROM `$tKeg` WHERE deleted_at IS NULL ORDER BY id DESC LIMIT 10"
+             FROM `$tKeg` WHERE deleted_at IS NULL ORDER BY created_at DESC, id DESC LIMIT 10"
         );
 
         Api::ok([

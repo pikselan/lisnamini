@@ -38,7 +38,8 @@ class UserController
             'instansi' => (int) ($_GET['instansi'] ?? 0),
         ];
         $page = max(1, (int) ($_GET['page'] ?? 1));
-        $result = Users::paginate($actor, $filters, $page);
+        $sort = sort_state(Users::SORTABLE, 'name', 'asc');
+        $result = Users::paginate($actor, $filters, $page, Users::PER_PAGE, $sort);
 
         $roleOptions = [];
         foreach (Acl::ROLES as $r) {
@@ -50,6 +51,7 @@ class UserController
             'actor'        => $actor,
             'filters'      => $filters,
             'result'       => $result,
+            'sort'         => $sort,
             'roleOptions'  => $roleOptions,
             'instansiList' => Users::instansiChoices($actor),
             'canManage'    => Auth::can('user.manage') || Auth::can('user.create_petugas'),

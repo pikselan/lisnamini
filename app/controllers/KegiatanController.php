@@ -54,13 +54,15 @@ class KegiatanController
             'petugas' => trim((string) ($_GET['petugas'] ?? '')),
         ];
         $page = max(1, (int) ($_GET['page'] ?? 1));
-        $result = Kegiatan::paginate($instansi, $filters, $page);
+        $sort = sort_state(Kegiatan::SORTABLE, 'created_at', 'desc');
+        $result = Kegiatan::paginate($instansi, $filters, $page, Kegiatan::PER_PAGE, $sort);
 
         View::render('kegiatan/index', [
             'title'      => 'Data Kegiatan',
             'instansi'   => $instansi,
             'filters'    => $filters,
             'result'     => $result,
+            'sort'       => $sort,
             'jenisList'  => Options::jenisKegiatan(true),
             'fotoFields' => Upload::FOTO_FIELDS,
         ]);

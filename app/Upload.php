@@ -9,6 +9,15 @@
  *
  * Nilai yang disimpan ke kolom foto_* adalah path relatif tanpa awalan "uploads/":
  *   data_kegiatans/2026 9/546100032853/2026-09-17 07.53.26/LovAqIJanizBXXBURAq9.jpeg
+ *
+ * Setiap foto yang diunggah otomatis dikompresi sebelum disimpan:
+ *  - sisi terpanjang maksimal 1024px (proporsi asli dipertahankan, tidak diperbesar)
+ *  - di-encode ulang sebagai JPEG quality 30%
+ *  - seluruh metadata (EXIF/XMP/GPS) terhapus karena gambar ditulis ulang via GD
+ *  - orientasi EXIF diterapkan dulu agar foto tidak miring setelah metadata dibuang
+ * Pengaturan dapat diubah lewat config 'upload.max_dimension' & 'upload.quality'.
+ * Bila ekstensi GD tidak tersedia, file disimpan apa adanya (fallback) agar
+ * upload tetap berfungsi.
  */
 class Upload
 {
@@ -125,6 +134,8 @@ class Upload
 
     /**
      * Pindahkan file upload ke direktori tujuan dengan format nama lama.
+     * Foto dikompresi (maks 1024px sisi terpanjang, JPEG quality 30%, tanpa metadata)
+     * sebelum disimpan; hasil kompresi selalu berformat JPEG (.jpeg).
      * Mengembalikan path relatif (tanpa "uploads/") yang siap disimpan ke DB.
      */
     public static function store(array $instansi, string $idPelanggan, string $waktu, array $validated): string
@@ -134,16 +145,179 @@ class Upload
         if (!is_dir($absDir) && !@mkdir($absDir, 0775, true) && !is_dir($absDir)) {
             throw new RuntimeException('Direktori upload tidak dapat dibuat: ' . $relativeDir);
         }
+        $tmpName = (string) $validated['tmp_name'];
+
+        // Coba kompres via GD. Bila berhasil, file hasil kompresi yang disimpan.
+        $compressed = self::compressToJpeg($tmpName, $absDir);
+        if ($compressed !== null) {
+            return $relativeDir . '/' . $compressed;
+        }
+
+        // Fallback (GD tidak tersedia / gambar tidak dapat diproses):
+        // simpan file asli apa adanya dengan ekstensi aslinya.
         $filename = self::randomName($validated['ext']);
         $dest = $absDir . '/' . $filename;
-        $moved = is_uploaded_file($validated['tmp_name'])
-            ? @move_uploaded_file($validated['tmp_name'], $dest)
-            : (@rename($validated['tmp_name'], $dest) || (@copy($validated['tmp_name'], $dest) && @unlink($validated['tmp_name'])));
+        $moved = is_uploaded_file($tmpName)
+            ? @move_uploaded_file($tmpName, $dest)
+            : (@rename($tmpName, $dest) || (@copy($tmpName, $dest) && @unlink($tmpName)));
         if (!$moved) {
             throw new RuntimeException('Gagal menyimpan file foto.');
         }
         @chmod($dest, 0644);
         return $relativeDir . '/' . $filename;
+    }
+
+    /**
+     * Kompresi gambar menjadi JPEG: sisi terpanjang maks 1024px, quality 30%,
+     * metadata EXIF/XMP dihapus (gambar ditulis ulang dari pikselnya saja).
+     * Orientasi EXIF diterapkan sebelum resize agar hasil tidak miring.
+     *
+     * @return string|null nama file hasil kompresi (di dalam $absDir), atau null bila
+     *                     GD tidak tersedia / gambar tidak dapat diproses
+     */
+    private static function compressToJpeg(string $tmpName, string $absDir): ?string
+    {
+        if (!extension_loaded('gd') || !function_exists('imagecreatefromstring')
+            || !function_exists('imagejpeg') || !function_exists('imagecreatetruecolor')) {
+            return null;
+        }
+        $raw = @file_get_contents($tmpName);
+        if ($raw === false || $raw === '') {
+            return null;
+        }
+        $src = @imagecreatefromstring($raw);
+        if ($src === false) {
+            return null;
+        }
+
+        try {
+            // Terapkan orientasi EXIF (foto HP) sebelum metadata dibuang.
+            $src = self::applyExifOrientation($src, $tmpName);
+
+            $w = imagesx($src);
+            $h = imagesy($src);
+            if ($w <= 0 || $h <= 0) {
+                return null;
+            }
+
+            $maxDim = max(1, (int) config('upload.max_dimension', 1024));
+            $quality = max(1, min(100, (int) config('upload.quality', 30)));
+
+            $scale = min(1.0, $maxDim / max($w, $h));
+            $newW = max(1, (int) round($w * $scale));
+            $newH = max(1, (int) round($h * $scale));
+
+            $dst = imagecreatetruecolor($newW, $newH);
+            if ($dst === false) {
+                return null;
+            }
+            // Latar putih untuk PNG transparan (JPEG tidak mendukung alpha).
+            $white = imagecolorallocate($dst, 255, 255, 255);
+            if ($white !== false) {
+                imagefilledrectangle($dst, 0, 0, $newW, $newH, $white);
+            }
+            imagealphablending($dst, true);
+            $ok = imagecopyresampled($dst, $src, 0, 0, 0, 0, $newW, $newH, $w, $h);
+            if ($ok === false) {
+                imagedestroy($dst);
+                return null;
+            }
+
+            $filename = self::randomName('jpeg');
+            $dest = $absDir . '/' . $filename;
+            // imagejpeg menulis piksel saja → EXIF/XMP/GPS ikut terhapus.
+            $written = @imagejpeg($dst, $dest, $quality);
+            imagedestroy($dst);
+            if ($written !== true || !is_file($dest)) {
+                @unlink($dest);
+                return null;
+            }
+            @chmod($dest, 0644);
+            // File sumber sudah dikompresi → bersihkan file sementara
+            // (untuk upload asli PHP juga membersihkannya otomatis).
+            @unlink($tmpName);
+            return $filename;
+        } finally {
+            if (is_resource($src) || $src instanceof \GdImage) {
+                imagedestroy($src);
+            }
+        }
+    }
+
+    /**
+     * Putar/balik gambar sesuai tag Orientation EXIF (1-8).
+     * Mengembalikan gambar baru (gambar asli dihancurkan) atau gambar asli
+     * bila tidak ada orientasi yang perlu diterapkan.
+     * @param resource|\GdImage $img
+     * @return resource|\GdImage
+     */
+    private static function applyExifOrientation($img, string $tmpName)
+    {
+        if (!function_exists('exif_read_data')) {
+            return $img;
+        }
+        $exif = @exif_read_data($tmpName);
+        if ($exif === false || empty($exif['Orientation'])) {
+            return $img;
+        }
+        $orientation = (int) $exif['Orientation'];
+        if ($orientation < 2 || $orientation > 8) {
+            return $img;
+        }
+        $w = imagesx($img);
+        $h = imagesy($img);
+        $out = imagecreatetruecolor($w, $h);
+        if ($out === false) {
+            return $img;
+        }
+        imagecopy($out, $img, 0, 0, 0, 0, $w, $h);
+        imagedestroy($img);
+        switch ($orientation) {
+            case 2: // flip horizontal
+                imageflip($out, IMG_FLIP_HORIZONTAL);
+                return $out;
+            case 3: // putar 180
+                $rot = imagerotate($out, 180, 0);
+                if ($rot === false) {
+                    return $out;
+                }
+                imagedestroy($out);
+                return $rot;
+            case 4: // flip vertikal
+                imageflip($out, IMG_FLIP_VERTICAL);
+                return $out;
+            case 5: // transpose (flip horizontal + putar 90 CW)
+                imageflip($out, IMG_FLIP_HORIZONTAL);
+                $rot = imagerotate($out, -90, 0);
+                if ($rot === false) {
+                    return $out;
+                }
+                imagedestroy($out);
+                return $rot;
+            case 6: // putar 90 CW
+                $rot = imagerotate($out, -90, 0);
+                if ($rot === false) {
+                    return $out;
+                }
+                imagedestroy($out);
+                return $rot;
+            case 7: // transverse (flip vertikal + putar 90 CW)
+                imageflip($out, IMG_FLIP_VERTICAL);
+                $rot = imagerotate($out, -90, 0);
+                if ($rot === false) {
+                    return $out;
+                }
+                imagedestroy($out);
+                return $rot;
+            case 8: // putar 90 CCW
+                $rot = imagerotate($out, 90, 0);
+                if ($rot === false) {
+                    return $out;
+                }
+                imagedestroy($out);
+                return $rot;
+        }
+        return $out;
     }
 
     /**

@@ -282,6 +282,9 @@ class ImportCsv
 
     /**
      * Muat peta pelanggan yang sudah ada di instansi: id_pelanggan => [id, deleted_at].
+     * Bila ada lebih dari satu baris dengan id_pelanggan sama, yang dipakai adalah
+     * baris TERBARU (created_at paling baru, lalu id terbesar) — konsisten dengan
+     * Pelanggan::findByPelangganId() yang dipakai tombol "Cek" di form kegiatan.
      */
     private static function loadExistingMap(string $table): array
     {
@@ -291,7 +294,7 @@ class ImportCsv
         $lastId = 0;
         do {
             $rows = $db->query(
-                "SELECT id, id_pelanggan, deleted_at FROM `$table` WHERE id > " . (int) $lastId . " ORDER BY id ASC LIMIT " . $chunk
+                "SELECT id, id_pelanggan, deleted_at, created_at FROM `$table` WHERE id > " . (int) $lastId . " ORDER BY id ASC LIMIT " . $chunk
             );
             foreach ($rows as $r) {
                 $lastId = (int) $r['id'];
@@ -299,8 +302,12 @@ class ImportCsv
                 if ($key === '') {
                     continue;
                 }
-                // bila ada lebih dari satu baris dengan id_pelanggan sama, pakai baris terakhir (id terbesar)
-                $map[$key] = ['id' => (int) $r['id'], 'deleted_at' => $r['deleted_at'] ?? null];
+                $created = (string) ($r['created_at'] ?? '');
+                if (!isset($map[$key])
+                    || $created > (string) $map[$key]['created_at']
+                    || ($created === (string) $map[$key]['created_at'] && (int) $r['id'] > (int) $map[$key]['id'])) {
+                    $map[$key] = ['id' => (int) $r['id'], 'deleted_at' => $r['deleted_at'] ?? null, 'created_at' => $created];
+                }
             }
         } while (count($rows) === $chunk);
         return $map;

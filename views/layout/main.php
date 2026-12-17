@@ -13,6 +13,18 @@ $nav = Navigation::menu();
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title><?= e($title ?? 'Dashboard') ?> — <?= e($appName) ?></title>
+    <script>
+        // Terapkan tema sebelum CSS dimuat agar tidak berkedip (FOUC).
+        // Urutan: pilihan tersimpan > preferensi sistem > gelap (default).
+        (function () {
+            var t = null;
+            try { t = localStorage.getItem('lisna-theme'); } catch (e) {}
+            if (t !== 'dark' && t !== 'light') {
+                t = (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches) ? 'light' : 'dark';
+            }
+            document.documentElement.setAttribute('data-theme', t);
+        })();
+    </script>
     <link rel="icon" type="image/png" href="<?= e(asset('img/favicon.png')) ?>">
     <link rel="stylesheet" href="<?= e(asset('css/app.css')) ?>">
 </head>
@@ -45,6 +57,9 @@ $nav = Navigation::menu();
             <strong><?= e($u['name'] ?? '') ?></strong>
             <small><?= e($u['role_label'] ?? '') ?></small>
         </span>
+        <button type="button" class="theme-toggle" id="theme-toggle" aria-label="Ganti tema gelap/terang" title="Ganti tema gelap/terang">
+            <span class="theme-icon" aria-hidden="true">☀️</span><span class="theme-label">Terang</span>
+        </button>
         <a class="btn btn-ghost btn-sm" href="<?= e(url('logout')) ?>">Keluar</a>
     </div>
 </header>
@@ -56,13 +71,13 @@ $nav = Navigation::menu();
                 <?php if (!Auth::can($item['perm'])) continue; ?>
                 <?php if (!$item['ready']): ?>
                     <span class="nav-link nav-soon" title="Modul disiapkan pada batch berikutnya">
-                        <span class="nav-icon"><?= $item['icon'] ?></span>
+                        <span class="nav-icon"><?= Navigation::icon((string) $item['icon']) ?></span>
                         <span><?= e($item['label']) ?></span>
                         <em class="soon-tag">soon</em>
                     </span>
                 <?php else: ?>
                     <a href="<?= e(url($item['r'])) ?>" class="nav-link <?= $currentRoute === $item['r'] ? 'active' : '' ?>">
-                        <span class="nav-icon"><?= $item['icon'] ?></span>
+                        <span class="nav-icon"><?= Navigation::icon((string) $item['icon']) ?></span>
                         <span><?= e($item['label']) ?></span>
                     </a>
                 <?php endif; ?>

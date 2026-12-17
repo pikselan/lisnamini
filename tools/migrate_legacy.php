@@ -25,6 +25,19 @@
  *   php tools/migrate_legacy.php --file=... --semua --baca=db --dry-run
  *   php tools/migrate_legacy.php --file=... --instansi=cikupa_amr --only=pelanggans,kegiatans
  *
+ * Keamanan migrasi ulang (idempoten — tidak redundan):
+ *  - pelanggans   : duplikat per id_pelanggan → diperbarui (bukan insert baru).
+ *                   Data lama yang updated_at-nya lebih lama dari data saat ini
+ *                   (mis. hasil edit via UI setelah migrasi pertama) dilewati.
+ *  - data_kegiatans: duplikat per kunci id_pelanggan|created_at|no_ba|kegiatan_jenis
+ *                   → dilewati. Kegiatan yang diinput via UI sesudah migrasi pertama
+ *                   ikut dimuat sebagai kunci, jadi dump lanjutan tidak menggandakan
+ *                   kegiatan yang sudah ada; baris lama yang benar-benar belum
+ *                   termigrasi tetap masuk sebagai data baru.
+ *  - kegiatans/users: duplikat per nama/email → diperbarui/dilewati.
+ *  - created_at kosong memakai fallback deterministik (bukan waktu migrasi)
+ *    sehingga migrasi ulang pada dump yang sama tidak membuat baris baru.
+ *
  * Opsi:
  *   --file=PATH            file dump SQL (wajib)
  *   --instansi=KODE        kode instansi tujuan (lihat tabel instansi)
@@ -54,6 +67,12 @@ if (PHP_SAPI !== 'cli') {
 require_once dirname(__DIR__) . '/app/bootstrap.php';
 
 date_default_timezone_set('Asia/Jakarta');
+
+// Dump besar (mis. lisnatel_laporan) butuh memori & waktu yang cukup.
+// Baris data diproses streaming per blok INSERT sehingga pemakaian memori
+// tetap kecil; batas ini hanya pengaman.
+@ini_set('memory_limit', '2G');
+@set_time_limit(0);
 
 /* ------------------------------------------------------------------------- */
 /* Argumen & helper                                                          */
@@ -275,11 +294,13 @@ try {
     }
     out('');
 
-    /* ----- Parse dump ----- */
+    /* ----- Pindai dump (skema + metadata blok, tanpa memuat nilai baris) ----- */
     $t0 = microtime(true);
-    $dump = LegacyDump::parse($file);
-    out(sprintf('Dump terbaca dalam %.2f dtk: %d tabel, %d blok INSERT.', microtime(true) - $t0, count($dump['tables']), count($dump['inserts'])));
-    if (!$dump['inserts']) {
+    $scan = LegacyDump::scan($file);
+    $tables = $scan['tables'];
+    $blockMetas = $scan['blocks'];
+    out(sprintf('Dump terpindai dalam %.2f dtk: %d tabel, %d blok INSERT. Baris data dibaca streaming per blok.', microtime(true) - $t0, count($tables), count($blockMetas)));
+    if (!$blockMetas) {
         fail('Tidak ada data INSERT yang bisa dibaca dari dump.');
     }
 
@@ -290,14 +311,14 @@ try {
         // abaikan
     }
 
-    // Indeks blok INSERT: $blocks[db][table][] = blok
-    $blocks = [];
-    foreach ($dump['inserts'] as $ins) {
-        $blocks[(string) $ins['db']][$ins['table']][] = $ins;
+    // Indeks metadata blok INSERT: $hasBlock[db][table] = true (tanpa nilai baris)
+    $hasBlock = [];
+    foreach ($blockMetas as $meta) {
+        $hasBlock[(string) $meta['db']][$meta['table']] = true;
     }
 
     $retainedTables = [];
-    foreach ($blocks['mysql'] ?? [] as $tb => $list) {
+    foreach (array_keys($hasBlock['mysql'] ?? []) as $tb) {
         if (in_array($tb, $allowedTables, true)) {
             $retainedTables[] = $tb;
         }
@@ -307,7 +328,7 @@ try {
 
     // Nama DB di dump yang relevan (bukan mysql, bukan backup_*)
     $appDbNames = [];
-    foreach (array_keys($blocks) as $dbName) {
+    foreach (array_keys($hasBlock) as $dbName) {
         $dbName = (string) $dbName;
         if ($dbName === '' || $dbName === 'mysql' || strpos($dbName, 'backup_') === 0) {
             continue;
@@ -318,7 +339,7 @@ try {
     $hasDbRows = false;
     foreach ($appDbNames as $dbName) {
         foreach (['pelanggans', 'data_kegiatans', 'kegiatans', 'users'] as $tb) {
-            if (!empty($blocks[$dbName][$tb])) {
+            if (!empty($hasBlock[$dbName][$tb])) {
                 $hasDbRows = true;
             }
         }
@@ -352,7 +373,7 @@ try {
      * Petakan instansi → nama database lama di dump.
      * @return string[] nama DB di dump yang cocok (urut prioritas)
      */
-    $legacyDbFor = static function (array $ins) use ($appDbNames, $dump, $dariDb): array {
+    $legacyDbFor = static function (array $ins) use ($appDbNames, $tables, $dariDb): array {
         if ($dariDb !== '') {
             return [$dariDb];
         }
@@ -382,7 +403,7 @@ try {
                 }
             }
             // pastikan DB benar-benar punya struktur tabel aplikasi
-            if ($score > 0 && !isset($dump['tables'][$dbName])) {
+            if ($score > 0 && !isset($tables[$dbName])) {
                 $score = 0;
             }
             if ($score > 0) {
@@ -409,22 +430,22 @@ try {
      *
      * @return array{label:string, iter:Generator, count:int|null}
      */
-    $sourceFor = static function (array $ins, string $table) use ($blocks, $dump, $readMode, $hasRetained, $hasDbRows, $legacyDbFor, $limit, $retainedApplied): array {
-        $useRetained = $retainedApplied && $hasRetained && isset($blocks['mysql'][$table])
+    $sourceFor = static function (array $ins, string $table) use ($file, $tables, $hasBlock, $readMode, $hasRetained, $hasDbRows, $legacyDbFor, $limit, $retainedApplied): array {
+        $useRetained = $retainedApplied && $hasRetained && !empty($hasBlock['mysql'][$table])
             && in_array($readMode, ['auto', 'retained', 'semua'], true);
         $useDb = in_array($readMode, ['auto', 'db', 'semua'], true) && ($readMode !== 'auto' || $hasDbRows);
 
         $dbNames = $useDb ? $legacyDbFor($ins) : [];
         $dbHasRows = false;
         foreach ($dbNames as $dbName) {
-            if (!empty($blocks[$dbName][$table])) {
+            if (!empty($hasBlock[$dbName][$table])) {
                 $dbHasRows = true;
             }
         }
-        if ($readMode === 'auto' && $hasRetained && isset($blocks['mysql'][$table]) && !$dbHasRows) {
+        if ($readMode === 'auto' && $hasRetained && !empty($hasBlock['mysql'][$table]) && !$dbHasRows) {
             $useRetained = true;
         } elseif ($readMode === 'auto') {
-            $useRetained = $useRetained && $hasRetained && isset($blocks['mysql'][$table]);
+            $useRetained = $useRetained && $hasRetained && !empty($hasBlock['mysql'][$table]);
         }
         if ($readMode === 'db') {
             $useRetained = false;
@@ -438,54 +459,41 @@ try {
             $labelParts[] = 'retained(mysql)';
         }
 
-        $iter = (static function () use ($blocks, $dump, $table, $useRetained, $useDb, $dbHasRows, $dbNames, $ins, $limit): Generator {
+        // Baris dibaca streaming dari file (satu blok INSERT dalam memori pada
+        // satu waktu) agar dump besar tidak menghabiskan memori. Urutan tetap:
+        // baris per-DB dulu, lalu bagian "data dipertahankan" (kecil, ditampung).
+        $iter = (static function () use ($file, $tables, $table, $useRetained, $useDb, $dbHasRows, $dbNames, $limit): Generator {
             $yielded = 0;
+            $retainedRows = []; // baris retained (sedikit) — dikirim setelah baris per-DB
 
-            // 1. Baris standar dari DB aplikasi
-            if ($useDb && $dbHasRows) {
-                foreach ($dbNames as $dbName) {
-                    foreach ($blocks[$dbName][$table] ?? [] as $b) {
-                        $cols = $b['columns'] ?? ($dump['tables'][$dbName][$table] ?? []);
-                        foreach ($b['rows'] as $rawRow) {
-                            if ($limit > 0 && $yielded >= $limit) {
-                                return;
+            foreach (LegacyDump::streamInserts($file, [$table]) as $b) {
+                $isRetained = ((string) $b['db'] === 'mysql');
+                if ($isRetained && !$useRetained) {
+                    continue;
+                }
+                if (!$isRetained && !($useDb && $dbHasRows && in_array((string) $b['db'], $dbNames, true))) {
+                    continue;
+                }
+                $cols = $b['columns'] ?? ($tables[(string) $b['db']][$table] ?? []);
+                if ($isRetained) {
+                    // Skema acuan: dari DB utama instansi bila ada, jika tidak skema terlengkap
+                    $schema = $cols;
+                    if (!$schema) {
+                        foreach ($dbNames as $dbName) {
+                            if (isset($tables[$dbName][$table])) {
+                                $schema = $tables[$dbName][$table];
+                                break;
                             }
-                            if (count($cols) > 0 && count($rawRow) === count($cols)) {
-                                $assoc = array_combine($cols, $rawRow) ?: [];
-                            } elseif (count($cols) > 0) {
-                                $assoc = LegacyDump::align($cols, $rawRow);
-                            } else {
-                                continue;
-                            }
-                            $yielded++;
-                            yield $assoc;
                         }
                     }
-                }
-            }
-
-            // 2. Retained block (baris "data dipertahankan", hanya kolom berisi nilai)
-            if ($useRetained && isset($blocks['mysql'][$table])) {
-                // Skema acuan: dari DB utama instansi bila ada, jika tidak skema terlengkap
-                $schema = [];
-                foreach ($dbNames as $dbName) {
-                    if (isset($dump['tables'][$dbName][$table])) {
-                        $schema = $dump['tables'][$dbName][$table];
-                        break;
-                    }
-                }
-                if (!$schema) {
-                    foreach ($dump['tables'] as $dbName => $tables) {
-                        if (isset($tables[$table]) && count($tables[$table]) > count($schema)) {
-                            $schema = $tables[$table];
+                    if (!$schema) {
+                        foreach ($tables as $dbName => $tbls) {
+                            if (isset($tbls[$table]) && count($tbls[$table]) > count($schema)) {
+                                $schema = $tbls[$table];
+                            }
                         }
                     }
-                }
-                foreach ($blocks['mysql'][$table] as $b) {
                     foreach ($b['rows'] as $rawRow) {
-                        if ($limit > 0 && $yielded >= $limit) {
-                            return;
-                        }
                         $cleaned = array_map(static fn($v) => $v === null ? null : trim((string) $v), $rawRow);
                         if (count($schema) > 0 && count($cleaned) === count($schema)) {
                             $assoc = array_combine($schema, $cleaned) ?: [];
@@ -494,10 +502,32 @@ try {
                         } else {
                             continue;
                         }
-                        $yielded++;
-                        yield $assoc;
+                        $retainedRows[] = $assoc;
                     }
+                    continue;
                 }
+                foreach ($b['rows'] as $rawRow) {
+                    if ($limit > 0 && $yielded >= $limit) {
+                        return;
+                    }
+                    if (count($cols) > 0 && count($rawRow) === count($cols)) {
+                        $assoc = array_combine($cols, $rawRow) ?: [];
+                    } elseif (count($cols) > 0) {
+                        $assoc = LegacyDump::align($cols, $rawRow);
+                    } else {
+                        continue;
+                    }
+                    $yielded++;
+                    yield $assoc;
+                }
+            }
+
+            foreach ($retainedRows as $assoc) {
+                if ($limit > 0 && $yielded >= $limit) {
+                    return;
+                }
+                $yielded++;
+                yield $assoc;
             }
         })();
 
@@ -535,18 +565,32 @@ try {
             $s = ['total' => 0, 'inserted' => 0, 'updated' => 0, 'skipped' => 0, 'errors' => 0];
             $pelCols = array_flip(array_column($db->query("SHOW COLUMNS FROM `$tPel`"), 'Field'));
 
-            // peta yang sudah ada (id_pelanggan => [id, deleted_at])
+            // peta yang sudah ada (id_pelanggan => [id, deleted_at, created_at, updated_at]).
+            // Bila ada beberapa baris id_pelanggan sama, yang dipakai adalah baris
+            // TERBARU (created_at paling baru, lalu id terbesar) — konsisten dengan
+            // Pelanggan::findByPelangganId() pada tombol "Cek" form kegiatan.
             $existing = [];
             $lastId = 0;
             do {
                 $chunkRows = $db->query(
-                    "SELECT id, id_pelanggan, deleted_at FROM `$tPel` WHERE id > " . (int) $lastId . ' ORDER BY id ASC LIMIT 500'
+                    "SELECT id, id_pelanggan, deleted_at, created_at, updated_at FROM `$tPel` WHERE id > " . (int) $lastId . ' ORDER BY id ASC LIMIT 500'
                 );
                 foreach ($chunkRows as $r) {
                     $lastId = (int) $r['id'];
                     $k = (string) $r['id_pelanggan'];
-                    if ($k !== '') {
-                        $existing[$k] = ['id' => (int) $r['id'], 'deleted_at' => $r['deleted_at'] ?? null];
+                    if ($k === '') {
+                        continue;
+                    }
+                    $createdEx = (string) ($r['created_at'] ?? '');
+                    if (!isset($existing[$k])
+                        || $createdEx > (string) $existing[$k]['created_at']
+                        || ($createdEx === (string) $existing[$k]['created_at'] && (int) $r['id'] > (int) $existing[$k]['id'])) {
+                        $existing[$k] = [
+                            'id' => (int) $r['id'],
+                            'deleted_at' => $r['deleted_at'] ?? null,
+                            'created_at' => $createdEx,
+                            'updated_at' => (string) ($r['updated_at'] ?? ''),
+                        ];
                     }
                 }
             } while (count($chunkRows) === 500);
@@ -573,7 +617,9 @@ try {
                 $created = to_datetime(clean_val($data['created_at'] ?? null));
                 $updated = to_datetime(clean_val($data['updated_at'] ?? null));
                 $deleted = to_datetime(clean_val($data['deleted_at'] ?? null));
-                $row['created_at'] = $created ?? date('Y-m-d H:i:s');
+                // Fallback deterministik (bukan waktu migrasi) agar migrasi ulang
+                // pada dump yang sama menghasilkan kunci yang sama → tidak duplikat.
+                $row['created_at'] = $created ?? $updated ?? '1970-01-01 00:00:00';
                 $row['updated_at'] = $updated ?? $row['created_at'];
                 if ($deleted !== null) {
                     $row['deleted_at'] = $deleted;
@@ -587,7 +633,12 @@ try {
                             // insert langsung (bukan batch) agar bisa mengambil id untuk peta
                             $newId = $db->insert($tPel, $row);
                             $petaPelanggan[$idPel] = $newId;
-                            $existing[$idPel] = ['id' => $newId, 'deleted_at' => $row['deleted_at'] ?? null];
+                            $existing[$idPel] = [
+                                'id' => $newId,
+                                'deleted_at' => $row['deleted_at'] ?? null,
+                                'created_at' => (string) $row['created_at'],
+                                'updated_at' => (string) $row['updated_at'],
+                            ];
                         } else {
                             $petaPelanggan[$idPel] = 0;
                         }
@@ -605,8 +656,23 @@ try {
                         $s['skipped']++;
                         continue;
                     }
+                    // Jangan timpa data yang lebih baru (mis. hasil input/edit via UI
+                    // setelah migrasi pertama) dengan data lama dari dump lanjutan.
+                    $legacyUpdated = (string) ($updated ?? $created ?? '');
+                    if ($legacyUpdated !== '' && !empty($ex['updated_at']) && $legacyUpdated < (string) $ex['updated_at']) {
+                        $s['skipped']++;
+                        if ($verbose) {
+                            out('  = lewati (data lama lebih lama dari data saat ini): pelanggan ' . $idPel);
+                        }
+                        continue;
+                    }
                     $updateRow = $row;
                     unset($updateRow['instansi_id']);
+                    // Bila dump tidak membawa created_at, pertahankan created_at lama
+                    // (jangan timpa dengan fallback) agar urutan "terbaru" tidak berubah.
+                    if ($created === null) {
+                        unset($updateRow['created_at']);
+                    }
                     if (!empty($ex['deleted_at'])) {
                         $updateRow['deleted_at'] = ($restore || $deleted === null) ? $deleted : $ex['deleted_at'];
                     }
@@ -785,7 +851,12 @@ try {
                     }
                     continue;
                 }
-                $created = to_datetime(clean_val($data['created_at'] ?? null)) ?? date('Y-m-d H:i:s');
+                // Fallback deterministik (bukan waktu migrasi): kunci duplikat
+                // id_pelanggan|created_at|no_ba|kegiatan_jenis harus sama pada
+                // migrasi ulang agar baris yang sama terdeteksi "sudah ada".
+                $created = to_datetime(clean_val($data['created_at'] ?? null))
+                    ?? to_datetime(clean_val($data['updated_at'] ?? null))
+                    ?? '1970-01-01 00:00:00';
                 $updated = to_datetime(clean_val($data['updated_at'] ?? null)) ?? $created;
                 $deleted = to_datetime(clean_val($data['deleted_at'] ?? null));
 
