@@ -34,7 +34,8 @@ $config = [
     ],
     'session' => [
         'name'     => 'lisna_session',
-        'lifetime' => 8 * 3600,
+        // Sesi idle dan masa berlaku cookie bergulir: 90 hari (3 bulan).
+        'lifetime' => 90 * 24 * 3600,
     ],
     'api' => [
         'token_ttl_days' => 30,
