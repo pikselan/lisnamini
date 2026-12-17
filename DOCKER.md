@@ -20,7 +20,7 @@ Compose utama (`docker-compose.yml`) menggunakan proxy SSL eksternal `jwilder/ng
    ```
 
    Isi `DOMAIN` untuk aplikasi dan `ADMINER_DOMAIN` untuk Adminer (masing-masing DNS A mengarah ke IP publik server), isi `ACME_EMAIL` dengan email valid, serta ganti semua password contoh.
-5. Pastikan firewall mengizinkan TCP 80 dan 443 menuju server. Port tersebut dimiliki proxy SSL eksternal, bukan Compose Lisna.
+5. Pastikan firewall mengizinkan TCP 80 dan 443 menuju server. Port tersebut dimiliki proxy SSL eksternal, bukan Compose Lisna. Jika perlu akses langsung melalui IP sementara, izinkan juga TCP 9000 (web) dan TCP 9001 (Adminer), sebaiknya hanya dari IP tepercaya.
 
 ## Jalankan aplikasi
 
@@ -32,9 +32,9 @@ docker compose up --build -d
 
 Buka `https://<DOMAIN>` untuk aplikasi dan `https://<ADMINER_DOMAIN>` untuk Adminer. Nginx proxy mendeteksi kedua container lewat `VIRTUAL_HOST`; companion menggunakan `LETSENCRYPT_HOST` dan `LETSENCRYPT_EMAIL` untuk meminta/memperbarui sertifikat. Container-container tersebut dan proxy harus berada pada network Docker yang sama.
 
-Adminer memakai image `adminer:4` dan diarahkan ke host database `db`. Login menggunakan nama database, user, dan password dari `.env` (atau root MySQL bila benar-benar diperlukan). Adminer **tidak** dipublikasikan pada port host tersendiri; aksesnya melalui subdomain TLS pada proxy. Karena ini adalah antarmuka administrasi database yang sensitif, batasi akses subdomain di proxy/firewall atau lewat VPN, gunakan password kuat, dan hindari login root untuk pemakaian harian.
+Adminer memakai image `adminer:4` dan diarahkan ke host database `db`. Login menggunakan nama database, user, dan password dari `.env` (atau root MySQL bila benar-benar diperlukan). Selain subdomain TLS, Adminer juga dipetakan langsung ke port host `${ADMINER_PORT:-9001}:8080`. Dengan nilai default, akses sementara melalui `http://<IP-PUBLIK>:9001`. Karena port ini menggunakan HTTP biasa dan Adminer adalah antarmuka administrasi database, batasi akses port 9001 di firewall hanya untuk IP tepercaya atau gunakan subdomain TLS dengan pembatasan akses. Gunakan password kuat dan hindari login root untuk pemakaian harian.
 
-Sebagai akses HTTP sementara, Compose juga memetakan port host `${WEB_PORT:-9000}` ke port 80 container. Misalnya dengan `WEB_PORT=9000`, aplikasi bisa dicoba di `http://<IP-PUBLIK>:9000` tanpa menunggu sertifikat. Pastikan port host tersebut bebas dan firewall mengizinkannya; bila sudah dipakai, ubah `WEB_PORT` ke port lain di `.env`. Akses IP langsung ini tidak menggunakan HTTPS dan tidak menggantikan pemeriksaan routing domain/proxy.
+Compose memetakan port host `${WEB_PORT:-9000}` ke port 80 aplikasi. Dengan nilai default aplikasi dapat dicoba di `http://<IP-PUBLIK>:9000` tanpa menunggu sertifikat. Pastikan kedua port host bebas dan firewall mengizinkan akses; ubah `WEB_PORT` atau `ADMINER_PORT` di `.env` jika port tersebut sudah dipakai. Akses IP langsung tidak memakai HTTPS dan hanya untuk alternatif sementara.
 
 ## Folder upload dan migrasi dari named volume lama
 

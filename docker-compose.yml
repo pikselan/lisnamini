@@ -68,6 +68,8 @@ services:
       LETSENCRYPT_HOST: ${ADMINER_DOMAIN:-adminer.lisna-missing.invalid}
       LETSENCRYPT_EMAIL: ${ACME_EMAIL:-admin@lisna-missing.invalid}
       TZ: Asia/Jakarta
+    ports:
+      - "${ADMINER_PORT:-9001}:8080"
     expose:
       - "8080"
     networks:
