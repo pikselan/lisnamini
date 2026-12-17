@@ -57,7 +57,7 @@ services:
       - lisna_state:/var/lib/lisna
 
   adminer:
-    image: adminer:4
+    image: adminer:6
     restart: unless-stopped
     depends_on:
       db:
