@@ -1,6 +1,6 @@
 # Menjalankan Lisna lewat nginx-proxy SSL Companion
 
-Compose utama (`docker-compose.yml`) menggunakan proxy SSL eksternal `jwilder/nginx-proxy` + `letsencrypt-nginx-proxy-companion`. Compose Lisna **tidak** menjalankan Traefik dan tidak mengikat port host 80/443; ia bergabung ke external Docker network `multi_domain_network` dan mendaftarkan domain ke proxy lewat environment `VIRTUAL_HOST`, `LETSENCRYPT_HOST`, dan `LETSENCRYPT_EMAIL`.
+Compose utama (`docker-compose.yml`) menggunakan proxy SSL eksternal `jwilder/nginx-proxy` + `letsencrypt-nginx-proxy-companion`. Compose Lisna **tidak** menjalankan Traefik dan tidak mengikat port host 80/443; service web dan Adminer bergabung ke external Docker network `multi_domain_network` dan mendaftarkan domain masing-masing ke proxy lewat environment `VIRTUAL_HOST`, `LETSENCRYPT_HOST`, dan `LETSENCRYPT_EMAIL`.
 
 ## Persiapan
 
@@ -19,18 +19,20 @@ Compose utama (`docker-compose.yml`) menggunakan proxy SSL eksternal `jwilder/ng
    cp .env.example .env
    ```
 
-   Isi `DOMAIN` dengan domain/subdomain, `ACME_EMAIL` dengan email valid, serta ganti semua password contoh.
+   Isi `DOMAIN` untuk aplikasi dan `ADMINER_DOMAIN` untuk Adminer (masing-masing DNS A mengarah ke IP publik server), isi `ACME_EMAIL` dengan email valid, serta ganti semua password contoh.
 5. Pastikan firewall mengizinkan TCP 80 dan 443 menuju server. Port tersebut dimiliki proxy SSL eksternal, bukan Compose Lisna.
 
 ## Jalankan aplikasi
 
-Pastikan `DOMAIN` dan `ACME_EMAIL` di `.env` sudah diisi. Compose memakai nilai `.invalid` sebagai fallback agar perintah administrasi seperti `docker compose down -v` tetap bisa membaca konfigurasi walaupun `.env` tidak memiliki DOMAIN/ACME_EMAIL. Nilai fallback ini bukan domain produksi dan tidak akan menghasilkan sertifikat yang valid.
+Pastikan `DOMAIN`, `ADMINER_DOMAIN`, dan `ACME_EMAIL` di `.env` sudah diisi. Compose memakai nilai `.invalid` sebagai fallback agar perintah administrasi seperti `docker compose down -v` tetap bisa membaca konfigurasi walaupun variabel domain/email belum ada. Nilai fallback ini bukan domain produksi dan tidak akan menghasilkan sertifikat yang valid.
 
 ```sh
 docker compose up --build -d
 ```
 
-Buka `https://<DOMAIN>` sesuai nilai `.env`. Nginx proxy mendeteksi container web lewat `VIRTUAL_HOST`; companion menggunakan `LETSENCRYPT_HOST` dan `LETSENCRYPT_EMAIL` untuk meminta/memperbarui sertifikat. Container web dan proxy harus berada pada network Docker yang sama.
+Buka `https://<DOMAIN>` untuk aplikasi dan `https://<ADMINER_DOMAIN>` untuk Adminer. Nginx proxy mendeteksi kedua container lewat `VIRTUAL_HOST`; companion menggunakan `LETSENCRYPT_HOST` dan `LETSENCRYPT_EMAIL` untuk meminta/memperbarui sertifikat. Container-container tersebut dan proxy harus berada pada network Docker yang sama.
+
+Adminer memakai image `adminer:4` dan diarahkan ke host database `db`. Login menggunakan nama database, user, dan password dari `.env` (atau root MySQL bila benar-benar diperlukan). Adminer **tidak** dipublikasikan pada port host tersendiri; aksesnya melalui subdomain TLS pada proxy. Karena ini adalah antarmuka administrasi database yang sensitif, batasi akses subdomain di proxy/firewall atau lewat VPN, gunakan password kuat, dan hindari login root untuk pemakaian harian.
 
 Sebagai akses HTTP sementara, Compose juga memetakan port host `${WEB_PORT:-9000}` ke port 80 container. Misalnya dengan `WEB_PORT=9000`, aplikasi bisa dicoba di `http://<IP-PUBLIK>:9000` tanpa menunggu sertifikat. Pastikan port host tersebut bebas dan firewall mengizinkannya; bila sudah dipakai, ubah `WEB_PORT` ke port lain di `.env`. Akses IP langsung ini tidak menggunakan HTTPS dan tidak menggantikan pemeriksaan routing domain/proxy.
 
@@ -38,7 +40,7 @@ Sebagai akses HTTP sementara, Compose juga memetakan port host `${WEB_PORT:-9000
 
 Compose sekarang bind-mount folder proyek `./uploads` ke `/app/uploads` di container. File foto baru akan terlihat langsung di folder `uploads` di host. Folder tersebut diabaikan Git. Skrip container menyiapkan permission direktori saat start.
 
-Jika sebelumnya sudah menjalankan versi Compose yang menyimpan foto di named volume `lisna_uploads`, **salin dulu isi volume lama sebelum container web dibuat ulang dengan bind mount**. Setelah `git pull` versi terbaru, jalankan dari direktori proyek:
+Jika sebelumnya sudah menjalankan versi Compose yang menyimpan foto di named volume `lisna_uploads`, **salin dulu isi volume lama sebelum container web dibuat ulang dengan bind mount**. Setelah `git pull` versi terbaru, jalankan dari direktori proyek. Jika stack lama dijalankan dengan `docker-compose.traefik.yml`, tambahkan `-f docker-compose.traefik.yml` ke setiap perintah `docker compose` di langkah berikut agar mengacu ke stack/container yang benar:
 
 ```sh
 # Simpan ID container yang masih memakai volume lama, lalu hentikan web.

@@ -54,6 +54,26 @@ services:
       - default
       - multi_domain_network
 
+  adminer:
+    image: adminer:4
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      ADMINER_DEFAULT_SERVER: db
+      ADMINER_DESIGN: pepa-linha
+      VIRTUAL_HOST: ${ADMINER_DOMAIN:-adminer.lisna-missing.invalid}
+      VIRTUAL_PORT: 8080
+      LETSENCRYPT_HOST: ${ADMINER_DOMAIN:-adminer.lisna-missing.invalid}
+      LETSENCRYPT_EMAIL: ${ACME_EMAIL:-admin@lisna-missing.invalid}
+      TZ: Asia/Jakarta
+    expose:
+      - "8080"
+    networks:
+      - default
+      - multi_domain_network
+
 volumes:
   lisna_db:
   lisna_state:

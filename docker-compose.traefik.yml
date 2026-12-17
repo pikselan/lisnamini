@@ -53,8 +53,32 @@ services:
       - "traefik.http.routers.lisna-https.tls.certresolver=letsencrypt"
       - "traefik.http.services.lisna.loadbalancer.server.port=80"
     volumes:
-      - lisna_uploads:/app/uploads
+      - ./uploads:/app/uploads
       - lisna_state:/var/lib/lisna
+
+  adminer:
+    image: adminer:4
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      ADMINER_DEFAULT_SERVER: db
+      ADMINER_DESIGN: pepa-linha
+      TZ: Asia/Jakarta
+    expose:
+      - "8080"
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.lisna-adminer-http.rule=Host(`${ADMINER_DOMAIN:-adminer.lisna-missing.invalid}`)"
+      - "traefik.http.routers.lisna-adminer-http.entrypoints=web"
+      - "traefik.http.routers.lisna-adminer-http.middlewares=adminer-https-redirect"
+      - "traefik.http.middlewares.adminer-https-redirect.redirectscheme.scheme=https"
+      - "traefik.http.routers.lisna-adminer-https.rule=Host(`${ADMINER_DOMAIN:-adminer.lisna-missing.invalid}`)"
+      - "traefik.http.routers.lisna-adminer-https.entrypoints=websecure"
+      - "traefik.http.routers.lisna-adminer-https.tls=true"
+      - "traefik.http.routers.lisna-adminer-https.tls.certresolver=letsencrypt"
+      - "traefik.http.services.lisna-adminer.loadbalancer.server.port=8080"
 
   proxy:
     image: traefik:v3
@@ -81,6 +105,5 @@ services:
 
 volumes:
   lisna_db:
-  lisna_uploads:
   lisna_state:
   lisna_certs:
